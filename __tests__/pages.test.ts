@@ -84,6 +84,29 @@ describe('run --max-pages', () => {
     expect(ctx.stdout.read()?.toString()).toContain('pages: 1, total costUsd: USD 0.0010');
   });
 
+  it('refuses before paying when the SKU pages through a field other than cursor', async () => {
+    let runs = 0;
+    const ctx = await commandContext(async () => {
+      runs += 1;
+      return Response.json({ output: { found: true, data: { nextCursor: 'x' } }, costUsd: 0.001, items: 0 });
+    }, { subreddit: {}, after: {} });
+
+    await expect(runCommand(ctx, { apiKey: 'aa_live_test' }, 'reddit.trending_posts', { input: '{}', maxPages: '3' }))
+      .rejects.toThrow('reddit.trending_posts has no cursor input');
+    expect(runs).toBe(0);
+  });
+
+  it('prints a kept gateway hint on stderr for every page', async () => {
+    const ctx = await commandContext(async () => Response.json({
+      output: { found: true, data: { nextCursor: null } }, costUsd: 0.001, items: 0,
+      hint: 'paging_unavailable: this result came from a source that cannot return a nextCursor.',
+    }));
+
+    await runCommand(ctx, { apiKey: 'aa_live_test' }, 'reddit.post_comments', { input: '{}', maxPages: '2' });
+
+    expect(ctx.stderr.read()?.toString()).toContain('hint: paging_unavailable:');
+  });
+
   it('rejects a page limit that is not a positive integer', async () => {
     const ctx = await commandContext(async () => { throw new Error('must not run'); });
     await expect(runCommand(ctx, { apiKey: 'aa_live_test' }, 'reddit.search', { maxPages: '0' }))
@@ -91,11 +114,27 @@ describe('run --max-pages', () => {
   });
 });
 
+// withSchema answers the keyless schema read --max-pages makes before page 1,
+// publishing the given input properties, and passes every other call through.
+function withSchema(fetchImpl: FetchLike, properties: Record<string, unknown> = { url: {}, cursor: {} }): FetchLike {
+  return async (input, init) => {
+    if (!String(input).includes('/public/try/')) return fetchImpl(input, init);
+    return Response.json({
+      id: 'x', slug: 'x', category: 'social', name: 'X', description: 'X', provider: 'AnyAPI',
+      pricing: {
+        from: { model: 'flat', unit: 'request', maxUsd: 0.001, maxPer1kUsd: 1 },
+        failoverMaxUsd: 0.001, failoverMaxPer1kUsd: 1,
+      },
+      inputSchema: { type: 'object', properties },
+    });
+  };
+}
+
 async function savedFiles(ctx: CommandContext): Promise<string[]> {
   return readdir(join(ctx.cwd, '.anyapi'));
 }
 
-async function commandContext(fetchImpl: FetchLike): Promise<CommandContext> {
+async function commandContext(fetchImpl: FetchLike, properties?: Record<string, unknown>): Promise<CommandContext> {
   const dir = await mkdtemp(join(tmpdir(), 'anyapi-pages-'));
   tempDirs.push(dir);
   return {
@@ -105,6 +144,6 @@ async function commandContext(fetchImpl: FetchLike): Promise<CommandContext> {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: new PassThrough(),
-    fetchImpl,
+    fetchImpl: withSchema(fetchImpl, properties),
   };
 }

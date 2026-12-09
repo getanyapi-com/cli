@@ -1,5 +1,6 @@
 import { AnyApiClient } from './api.js';
 import { getConfigPath, mergeConfig, readConfig } from './config.js';
+import { CliError } from './errors.js';
 import { writeLine, type CommandContext } from './io.js';
 import { deviceLoginCommand, pollForToken, type DeviceLoginDependencies } from './login.js';
 import { connectionConfigFromToken } from './oauth.js';
@@ -18,10 +19,18 @@ export async function connectCommand(ctx: CommandContext, dependencies: DeviceLo
   const now = dependencies.now ?? Date.now;
   const configPath = getConfigPath(ctx.homeDir);
   const pending = (await readConfig(configPath)).pendingUpgrade;
-  const remainingSeconds = pending ? Math.floor((Date.parse(pending.expiresAt) - now()) / 1000) : 0;
-  if (!pending || !(remainingSeconds > 0)) {
+  if (!pending) {
     await deviceLoginCommand(ctx, dependencies);
     return;
+  }
+  // An expired continuation is not the same as none: signing in without it
+  // would drop the trial. The next capped run hands back a fresh link.
+  const remainingSeconds = Math.floor((Date.parse(pending.expiresAt) - now()) / 1000);
+  if (!(remainingSeconds > 0)) {
+    throw new CliError(
+      'The approval link saved when this trial hit its spend cap has expired. Run your command again: '
+        + 'the trial_cap_reached response (no charge) carries a fresh link. Then run anyapi connect.',
+    );
   }
 
   writeLine(ctx.stdout, 'Hand this link to your human to approve continued spend:');

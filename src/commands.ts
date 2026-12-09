@@ -12,7 +12,9 @@ import {
   formatIdempotencyError,
   formatTrialCapMessage,
   isTrialCapReached,
+  keptHintLine,
   localRereadHint,
+  parseMaxCost,
   parseRunInput,
   prepareRunIdempotency,
   stripLargeResultHint,
@@ -119,6 +121,7 @@ export async function runCommand(
 ): Promise<void> {
   const input = await parseRunInput(options);
   const shape = parseShapeRequest(options);
+  const maxCostUsd = parseMaxCost(options.maxCost);
   if (options.maxPages !== undefined) {
     const maxPages = parseMaxPages(options.maxPages);
     if (options.noWait || options.json || options.output || hasShapeFlags(shape)) {
@@ -127,7 +130,7 @@ export async function runCommand(
     const auth = await requireApiKey(ctx, global);
     const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
     try {
-      await runPages(ctx, client, sku, input, { maxPages, idempotencyKey: options.idempotencyKey, maxCostUsd: options.maxCost });
+      await runPages(ctx, client, sku, input, { maxPages, idempotencyKey: options.idempotencyKey, maxCostUsd });
     } catch (error) {
       throw await runFailure(ctx, error);
     }
@@ -146,7 +149,7 @@ export async function runCommand(
   try {
     result = stripLargeResultHint(await client.run(sku, prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
-      maxCostUsd: options.maxCost,
+      maxCostUsd,
       noWait: options.noWait,
       onAccepted: (snapshot) => {
         acceptedRequestId = snapshot.requestId;
@@ -166,6 +169,8 @@ export async function runCommand(
     return;
   }
 
+  const hintLine = keptHintLine(result);
+  if (hintLine) writeLine(ctx.stderr, hintLine);
   const shaped = hasShapeFlags(shape);
   const target = shapeTarget(result);
 

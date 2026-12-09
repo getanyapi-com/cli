@@ -91,11 +91,31 @@ export function summarizeRun(
   const cost = formatUsd(result.costUsd);
   const items =
     typeof result.items === "number" ? String(result.items) : "unknown";
-  const lines = [`Wrote ${pathText}`, `costUsd: ${cost}`, `items: ${items}`];
-  if (typeof result.hint === "string" && result.hint !== "") {
-    lines.push(`hint: ${result.hint}`);
+  return [`Wrote ${pathText}`, `costUsd: ${cost}`, `items: ${items}`].join(
+    "\n",
+  );
+}
+
+// keptHintLine is the line that reports a gateway hint left after
+// stripLargeResultHint. Callers write it to stderr in every output mode, so the
+// caller always sees it and stdout stays valid JSON under --json.
+export function keptHintLine(result: RunResult): string | undefined {
+  return typeof result.hint === "string" && result.hint !== ""
+    ? `hint: ${result.hint}`
+    : undefined;
+}
+
+// parseMaxCost checks --max-cost before any request. A blank value would send
+// an empty max_cost_usd, which the gateway reads as no ceiling at all.
+export function parseMaxCost(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
   }
-  return lines.join("\n");
+  const trimmed = value.trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed) || !(Number(trimmed) > 0)) {
+    throw new CliError("--max-cost must be a positive USD amount, for example 0.05.");
+  }
+  return trimmed;
 }
 
 // stripLargeResultHint removes the `large_result:` part of the server's `hint`.

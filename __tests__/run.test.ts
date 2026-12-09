@@ -13,7 +13,6 @@ import {
   normalizeRunCLIOptions,
   parseRunInput,
   prepareRunIdempotency,
-  summarizeRun,
 } from "../src/run.js";
 import type { CommandContext } from "../src/io.js";
 import type { FetchLike } from "../src/types.js";
@@ -276,9 +275,28 @@ describe("run envelope", () => {
     );
   });
 
-  it("prints a kept hint in the run summary", () => {
-    expect(summarizeRun({ costUsd: 0.001, items: 1, hint: "date_adjusted: used 2026-01-01." }, "/tmp/a.json", "/tmp"))
-      .toContain("hint: date_adjusted: used 2026-01-01.");
+  it.each([
+    ["--json", { json: true }],
+    ["--json --summary", { json: true, summary: true }],
+  ])("prints a kept hint on stderr with %s, keeping stdout valid JSON", async (_name, flags) => {
+    const ctx = commandContext(async () => Response.json({
+      output: { found: true, data: {} }, costUsd: 0.001, items: 0,
+      hint: "malformed_query: X read this as word soup.",
+    }));
+
+    await runCommand(ctx, { apiKey: "aa_live_test" }, "twitter.search", { input: "{}", ...flags });
+
+    expect(ctx.stderr.read()?.toString()).toContain("hint: malformed_query: X read this as word soup.");
+    expect(() => JSON.parse(ctx.stdout.read()?.toString().trim())).not.toThrow();
+  });
+
+  it.each(["", "  ", "0", "-1", "abc"])("rejects --max-cost %j before any request", async (maxCost) => {
+    let called = false;
+    const ctx = commandContext(async () => { called = true; return Response.json({}); });
+
+    await expect(runCommand(ctx, { apiKey: "aa_live_test" }, "reddit.search", { input: "{}", json: true, maxCost }))
+      .rejects.toThrow("--max-cost must be a positive USD amount");
+    expect(called).toBe(false);
   });
 });
 

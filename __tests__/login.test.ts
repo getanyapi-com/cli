@@ -415,6 +415,19 @@ describe('trial continuation', () => {
     expect(output(ctx)).toContain(pendingUpgrade.verificationUriComplete);
   });
 
+  it('connect refuses an expired trial continuation instead of signing in without the trial', async () => {
+    const homeDir = await tempDir();
+    await writeConfig({ ...trialFields, pendingUpgrade }, getConfigPath(homeDir));
+    let fetched = false;
+    const ctx = commandContext(homeDir, async () => { fetched = true; return json({}); });
+    const late = { now: () => Date.parse(pendingUpgrade.expiresAt) + 1000, sleep: async () => undefined };
+
+    await expect(connectCommand(ctx, late)).rejects.toThrow('has expired');
+
+    expect(fetched).toBe(false);
+    expect((await readConfig(getConfigPath(homeDir))).apiKey).toBe('aa_live_trial');
+  });
+
   it('connect without a saved trial upgrade signs in with the device flow', async () => {
     const homeDir = await configuredHome();
     const ctx = commandContext(homeDir, flowFetch(() => json(tokenResponse())));

@@ -2,7 +2,7 @@ import type { AnyApiClient } from './api.js';
 import { CliError } from './errors.js';
 import { formatUsd } from './format.js';
 import { writeLine, type CommandContext } from './io.js';
-import { buildRunOutputPath, prepareRunIdempotency, stripLargeResultHint, summarizeRun, writeRunOutput } from './run.js';
+import { buildRunOutputPath, keptHintLine, prepareRunIdempotency, stripLargeResultHint, summarizeRun, writeRunOutput } from './run.js';
 import type { RunResult } from './types.js';
 
 export interface PageOptions {
@@ -35,6 +35,7 @@ export async function runPages(
   let totalUsd = 0;
   let pageInput = input;
   let remaining: string | undefined;
+  await requireCursorInput(client, sku);
   try {
     while (saved < options.maxPages) {
       const page = saved + 1;
@@ -49,6 +50,8 @@ export async function runPages(
       totalUsd += typeof result.costUsd === 'number' ? result.costUsd : 0;
       writeLine(ctx.stdout, `page ${page}`);
       writeLine(ctx.stdout, summarizeRun(result, outputPath, ctx.cwd));
+      const hintLine = keptHintLine(result);
+      if (hintLine) writeLine(ctx.stderr, hintLine);
       remaining = nextCursor(result);
       if (!remaining) break;
       pageInput = { ...(isRecord(input) ? input : {}), cursor: remaining };
@@ -58,6 +61,19 @@ export async function runPages(
   }
   if (remaining) {
     writeLine(ctx.stdout, 'More pages remain: the last saved file has the nextCursor to continue from.');
+  }
+}
+
+// requireCursorInput refuses paging, before anything is paid for, on a SKU
+// whose published input schema has no `cursor` property: it continues through
+// another field, and passing `cursor` would fail every page after the first.
+async function requireCursorInput(client: AnyApiClient, sku: string): Promise<void> {
+  const schema = (await client.describe(sku)).inputSchema;
+  const properties = isRecord(schema) && isRecord(schema.properties) ? schema.properties : undefined;
+  if (!properties || !('cursor' in properties)) {
+    throw new CliError(
+      `--max-pages follows nextCursor through the cursor input, and ${sku} has no cursor input. Run it without --max-pages and pass its own paging field yourself.`,
+    );
   }
 }
 

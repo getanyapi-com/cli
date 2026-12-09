@@ -39,7 +39,8 @@ loop yourself:
 anyapi run reddit.post_comments --input '{"url":"https://www.reddit.com/r/IAmA/comments/z1c9z/i_am_barack_obama_president_of_the_united_states/"}' --max-pages 5 --max-cost 0.01
 ```
 
-Each page is a separately billed run saved to its own file as soon as it
+It works on SKUs whose input schema has a `cursor` field and refuses any other
+SKU before running anything. Each page is a separately billed run saved to its own file as soon as it
 arrives, so a later failure never loses a page you paid for. The CLI prints each
 page's cost and the total, and says when more pages remain. `--max-cost <usd>`
 is a price ceiling for each run (each page): sources that charge more are

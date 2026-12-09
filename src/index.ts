@@ -111,7 +111,7 @@ program
   )
   .option(
     "--max-pages <count>",
-    "Follow nextCursor for up to this many pages. Each page is billed and saved to its own file.",
+    "Follow nextCursor (as the cursor input) for up to this many pages. Each page is billed and saved to its own file.",
   )
   .option(
     "--max-cost <usd>",
