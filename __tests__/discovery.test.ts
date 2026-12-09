@@ -186,8 +186,9 @@ describe('customer-safe discovery reader', () => {
     expect(called).toBe(false);
   });
 
-  it('reads authenticated detail responses and preserves schemas as opaque JSON', async () => {
+  it('reads detail from the keyless public route and preserves schemas as opaque JSON', async () => {
     let authorization = '';
+    let url = '';
     const body = {
       ...catalogResponse.apis[0],
       inputSchema: {
@@ -200,13 +201,14 @@ describe('customer-safe discovery reader', () => {
       heavy: true,
       excludesCallerDelay: true,
     };
-    const client = clientFor(body, undefined, (init) => {
+    const client = clientFor(body, (requested) => { url = requested; }, (init) => {
       authorization = new Headers(init?.headers).get('Authorization') ?? '';
     }, true);
 
     const response = await client.describe('reddit.search');
 
-    expect(authorization).toBe('Bearer aa_live_test');
+    expect(url).toBe('https://api.example.test/public/try/reddit.search/schema');
+    expect(authorization).toBe('');
     expect(response).toEqual(body);
     expectCustomerSafe(response);
   });

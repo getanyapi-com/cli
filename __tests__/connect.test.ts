@@ -1,68 +1,16 @@
-import { createHash } from 'node:crypto';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AnyApiClient } from '../src/api.js';
-import { connectionConfigFromToken, resolveClientId } from '../src/connect.js';
+import { connectionConfigFromToken, resolveClientId } from '../src/oauth.js';
 import {
-  OAUTH_AUTHORIZE_URL,
   OAUTH_DEVICE_AUTHORIZATION_URL,
   OAUTH_REGISTER_URL,
   OAUTH_TOKEN_URL,
 } from '../src/constants.js';
 import { resolveOAuthEndpoints } from '../src/oauth.js';
-import { buildAuthorizeUrl, createPkce, randomState } from '../src/pkce.js';
 import type { AnyApiConfig, FetchLike, TokenResponse } from '../src/types.js';
-
-function base64url(input: Buffer): string {
-  return input.toString('base64url');
-}
-
-describe('PKCE generation', () => {
-  it('produces an unreserved 43-char verifier and its S256 challenge', () => {
-    const { verifier, challenge } = createPkce();
-    expect(verifier).toHaveLength(43);
-    expect(verifier).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(challenge).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(challenge).not.toContain('=');
-    // challenge = BASE64URL(SHA256(verifier)), no padding.
-    expect(challenge).toBe(base64url(createHash('sha256').update(verifier).digest()));
-  });
-
-  it('generates a distinct verifier each call', () => {
-    expect(createPkce().verifier).not.toBe(createPkce().verifier);
-  });
-
-  it('produces an unreserved state token', () => {
-    expect(randomState()).toMatch(/^[A-Za-z0-9_-]+$/);
-  });
-});
-
-describe('authorize URL construction', () => {
-  it('sets every required PKCE + loopback parameter', () => {
-    const url = new URL(
-      buildAuthorizeUrl({
-        authorizationEndpoint: 'https://api.getanyapi.com/oauth/authorize',
-        clientId: 'aa_client_abc',
-        redirectUri: 'http://127.0.0.1:54321/callback',
-        scope: 'run balance:read',
-        state: 'state123',
-        codeChallenge: 'challenge123',
-      }),
-    );
-
-    expect(url.origin + url.pathname).toBe('https://api.getanyapi.com/oauth/authorize');
-    const p = url.searchParams;
-    expect(p.get('response_type')).toBe('code');
-    expect(p.get('client_id')).toBe('aa_client_abc');
-    expect(p.get('redirect_uri')).toBe('http://127.0.0.1:54321/callback');
-    expect(p.get('scope')).toBe('run balance:read');
-    expect(p.get('state')).toBe('state123');
-    expect(p.get('code_challenge')).toBe('challenge123');
-    expect(p.get('code_challenge_method')).toBe('S256');
-  });
-});
 
 describe('connectionConfigFromToken', () => {
   const token: TokenResponse = {
@@ -75,7 +23,13 @@ describe('connectionConfigFromToken', () => {
 
   it('maps the access token onto apiKey and stores the refresh fields', () => {
     const now = new Date('2026-07-10T00:00:00.000Z');
-    expect(connectionConfigFromToken(token, now, 'aa_client_active')).toEqual({
+    expect(connectionConfigFromToken(token, now, 'aa_client_active')).toStrictEqual({
+      keyId: undefined,
+      capUsd: undefined,
+      expiresAt: undefined,
+      verificationStatus: undefined,
+      clientId: undefined,
+      pendingUpgrade: undefined,
       apiKey: 'aa_at_access',
       refreshToken: 'aa_rt_refresh',
       oauthClientId: 'aa_client_active',
@@ -105,7 +59,6 @@ describe('OAuth endpoint discovery', () => {
     });
 
     await expect(resolveOAuthEndpoints(client)).resolves.toEqual({
-      authorizationEndpoint: 'https://auth.example.test/authorize',
       deviceAuthorizationEndpoint: OAUTH_DEVICE_AUTHORIZATION_URL,
       tokenEndpoint: 'https://auth.example.test/token',
       registrationEndpoint: OAUTH_REGISTER_URL,
@@ -116,7 +69,6 @@ describe('OAuth endpoint discovery', () => {
     const client = new AnyApiClient({ fetchImpl: async () => { throw new Error('offline'); } });
 
     await expect(resolveOAuthEndpoints(client)).resolves.toEqual({
-      authorizationEndpoint: OAUTH_AUTHORIZE_URL,
       deviceAuthorizationEndpoint: OAUTH_DEVICE_AUTHORIZATION_URL,
       tokenEndpoint: OAUTH_TOKEN_URL,
       registrationEndpoint: OAUTH_REGISTER_URL,
@@ -161,13 +113,13 @@ describe('resolveClientId', () => {
     tempConfigPath = '';
   });
 
-  it('prefers the per-trial clientId and never registers', async () => {
+  it('never picks a saved trial client over the reusable CLI client', async () => {
     const config: AnyApiConfig = { clientId: 'aa_client_trial', cliClientId: 'aa_client_cli' };
     const client = new AnyApiClient({ fetchImpl: neverFetch() });
     const configPath = await makeConfigPath();
 
     const id = await resolveClientId(config, client, REGISTRATION_ENDPOINT, configPath);
-    expect(id).toBe('aa_client_trial');
+    expect(id).toBe('aa_client_cli');
   });
 
   it('reuses a previously registered cliClientId without registering', async () => {

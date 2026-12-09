@@ -16,6 +16,7 @@ import {
   type GlobalOptions,
 } from "./commands.js";
 import { connectCommand } from "./connect.js";
+import { requestsListCommand, transactionsCommand, usageCommand } from "./account.js";
 import { feedbackCommand, reportBugCommand } from "./feedback.js";
 import { CliError } from "./errors.js";
 import { defaultContext } from "./io.js";
@@ -72,9 +73,9 @@ program
 
 program
   .command("describe")
-  .description("Print one API definition with schemas and USD pricing.")
+  .description("Print one API definition with schemas and USD pricing. No key needed.")
   .argument("<sku>", "API SKU.")
-  .action((sku) => run(() => describeCommand(ctx, globalOptions(), sku)));
+  .action((sku) => run(() => describeCommand(ctx, sku)));
 
 program
   .command("run")
@@ -108,6 +109,14 @@ program
     "--summary",
     "Local: print a structural summary of the result on stdout.",
   )
+  .option(
+    "--max-pages <count>",
+    "Follow nextCursor for up to this many pages. Each page is billed and saved to its own file.",
+  )
+  .option(
+    "--max-cost <usd>",
+    "Price ceiling in USD for each run (each page with --max-pages): sources that charge more are skipped, and the run is refused with no charge if none is left.",
+  )
   .option("-o, --output <path>", "Output path for the full result JSON.")
   .option(
     "--json",
@@ -122,6 +131,12 @@ program
 const requests = program
   .command("requests")
   .description("Inspect and resume durable requests.");
+requests
+  .command("list")
+  .description("List recent requests with their outcome and USD cost, newest first (last 24 hours).")
+  .option("--limit <count>", "Requests per page.")
+  .option("--before <cursor>", "The nextCursor from the previous page.")
+  .action((options) => run(() => requestsListCommand(ctx, globalOptions(), options)));
 requests
   .command("get")
   .argument("<requestId>")
@@ -161,6 +176,19 @@ program
   .action(() => run(() => balanceCommand(ctx, globalOptions())));
 
 program
+  .command("usage")
+  .description("Print USD spend per SKU and per day.")
+  .option("--days <days>", "Window in days: 7, 30, or 90.")
+  .action((options) => run(() => usageCommand(ctx, globalOptions(), options)));
+
+program
+  .command("transactions")
+  .description("List wallet transactions in USD (top-ups and charges), newest first.")
+  .option("--limit <count>", "Transactions per page.")
+  .option("--before <cursor>", "The nextCursor from the previous page.")
+  .action((options) => run(() => transactionsCommand(ctx, globalOptions(), options)));
+
+program
   .command("report-bug")
   .description(
     "Tell AnyAPI something is broken: a wrong or empty result, a misleading error, a price that looks off. Free.",
@@ -194,7 +222,7 @@ program
 program
   .command("connect")
   .description(
-    "Connect an AnyAPI wallet via a one-URL OAuth approval (loopback callback).",
+    "Continue past the free trial with one human approval (OAuth device flow; works on remote machines).",
   )
   .action(() => run(() => connectCommand(ctx)));
 

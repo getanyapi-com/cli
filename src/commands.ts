@@ -15,7 +15,7 @@ import {
   localRereadHint,
   parseRunInput,
   prepareRunIdempotency,
-  stripServerHint,
+  stripLargeResultHint,
   summarizeRun,
   writeRunOutput,
 } from './run.js';
@@ -24,6 +24,8 @@ import { resolveLastFile } from './view.js';
 import { configureMcp, detectAgents, installSkillsForAgents, printAgentDetection } from './init.js';
 import { promptYesNo, writeLine, type CommandContext } from './io.js';
 import { deviceLoginCommand, type DeviceLoginDependencies } from './login.js';
+import { pendingUpgradeFrom } from './connect.js';
+import { parseMaxPages, runPages } from './pages.js';
 import type { AnyApiConfig, CatalogApi, RequestSnapshot, RunResult, SignupResponse } from './types.js';
 
 interface ShapeCliOptions {
@@ -74,6 +76,7 @@ export async function loginCommand(
     expiresAt: undefined,
     verificationStatus: undefined,
     clientId: undefined,
+    pendingUpgrade: undefined,
   }, getConfigPath(ctx.homeDir));
   writeLine(ctx.stdout, 'AnyAPI key saved to ~/.anyapi/config.json.');
 }
@@ -94,9 +97,8 @@ export async function listCommand(ctx: CommandContext, options: { category?: str
   writeCatalogTable(ctx, catalog.apis);
 }
 
-export async function describeCommand(ctx: CommandContext, global: GlobalOptions, sku: string): Promise<void> {
-  const auth = await requireApiKey(ctx, global);
-  const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
+export async function describeCommand(ctx: CommandContext, sku: string): Promise<void> {
+  const client = new AnyApiClient({ fetchImpl: ctx.fetchImpl });
   writeLine(ctx.stdout, JSON.stringify(await client.describe(sku), null, 2));
 }
 
@@ -111,13 +113,29 @@ export async function runCommand(
     output?: string;
     json?: boolean;
     noWait?: boolean;
+    maxPages?: string;
+    maxCost?: string;
   },
 ): Promise<void> {
+  const input = await parseRunInput(options);
+  const shape = parseShapeRequest(options);
+  if (options.maxPages !== undefined) {
+    const maxPages = parseMaxPages(options.maxPages);
+    if (options.noWait || options.json || options.output || hasShapeFlags(shape)) {
+      throw new CliError('--max-pages saves each page to its own file: use it without --no-wait, --json, -o, or shape flags, then slice pages with anyapi view.');
+    }
+    const auth = await requireApiKey(ctx, global);
+    const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
+    try {
+      await runPages(ctx, client, sku, input, { maxPages, idempotencyKey: options.idempotencyKey, maxCostUsd: options.maxCost });
+    } catch (error) {
+      throw await runFailure(ctx, error);
+    }
+    return;
+  }
   const auth = await requireApiKey(ctx, global);
   const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
-  const input = await parseRunInput(options);
   const prepared = prepareRunIdempotency(sku, input, options.idempotencyKey);
-  const shape = parseShapeRequest(options);
 
   let result: RunResult | RequestSnapshot;
   let acceptedRequestId: string | undefined;
@@ -126,8 +144,9 @@ export async function runCommand(
     process.exit(130);
   };
   try {
-    result = stripServerHint(await client.run(sku, prepared.input, {
+    result = stripLargeResultHint(await client.run(sku, prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
+      maxCostUsd: options.maxCost,
       noWait: options.noWait,
       onAccepted: (snapshot) => {
         acceptedRequestId = snapshot.requestId;
@@ -135,15 +154,7 @@ export async function runCommand(
       },
     }) as RunResult);
   } catch (error) {
-    const idempotencyMessage = formatIdempotencyError(error);
-    if (idempotencyMessage) {
-      throw new CliError(idempotencyMessage);
-    }
-    if (isTrialCapReached(error)) {
-      writeLine(ctx.stderr, formatTrialCapMessage(error));
-      throw new CliError('trial_cap_reached');
-    }
-    throw error;
+    throw await runFailure(ctx, error);
   } finally {
     process.removeListener('SIGINT', onInterrupt);
   }
@@ -181,6 +192,22 @@ export async function runCommand(
   if (hint) {
     writeLine(ctx.stdout, hint);
   }
+}
+
+// runFailure turns a failed run into the error the CLI reports. A trial that
+// ran out saves the device authorization the 402 carried for `anyapi connect`.
+async function runFailure(ctx: CommandContext, error: unknown): Promise<unknown> {
+  const idempotencyMessage = formatIdempotencyError(error);
+  if (idempotencyMessage) {
+    return new CliError(idempotencyMessage);
+  }
+  if (isTrialCapReached(error)) {
+    const pendingUpgrade = pendingUpgradeFrom(error.body);
+    if (pendingUpgrade) await mergeConfig({ pendingUpgrade }, getConfigPath(ctx.homeDir));
+    writeLine(ctx.stderr, formatTrialCapMessage(error));
+    return new CliError('trial_cap_reached');
+  }
+  return error;
 }
 
 export async function getRequestCommand(ctx: CommandContext, global: GlobalOptions, requestId: string): Promise<void> {
@@ -307,6 +334,7 @@ async function saveSignup(ctx: CommandContext, signup: SignupResponse): Promise<
       accessTokenExpiresAt: undefined,
       oauthClientId: undefined,
       scope: undefined,
+      pendingUpgrade: undefined,
     },
     getConfigPath(ctx.homeDir),
   );

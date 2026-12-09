@@ -10,6 +10,20 @@ export interface AnyApiConfig {
   accessTokenExpiresAt?: string;
   oauthClientId?: string;
   scope?: string;
+  pendingUpgrade?: PendingUpgrade;
+}
+
+// PendingUpgrade is the trial-linked device authorization a trial_cap_reached
+// 402 carried, saved so `anyapi connect` can collect the credential it mints.
+export interface PendingUpgrade {
+  clientId: string;
+  deviceCode: string;
+  tokenEndpoint: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  userCode: string;
+  interval?: number;
+  expiresAt: string;
 }
 
 export interface SignupUpgrade {

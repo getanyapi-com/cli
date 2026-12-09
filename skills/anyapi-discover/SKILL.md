@@ -37,7 +37,7 @@ Search and list are public. Describe is authenticated because it returns the ful
   non-empty combination of the query, `--category` and `--platform` works, so a
   scope with no query lists every API on that platform or in that category.
 - `anyapi list --category <cat>` narrows by category.
-- `anyapi describe <sku>` prints input schema, output schema, and USD pricing.
+- `anyapi describe <sku>` prints input schema, output schema, and USD pricing. It needs no key.
 - Discovery pricing is always nested under `pricing`; ranked search reports
   `relevance` per result and `ranking` for the response.
 - Treat `pricing.from`, `pricing.failoverMaxUsd`, lane order, and `failover` as

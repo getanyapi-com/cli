@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { AnyApiClient } from './api.js';
 import { mergeConfig } from './config.js';
 import {
-  OAUTH_AUTHORIZE_URL,
   OAUTH_DEVICE_AUTHORIZATION_URL,
   OAUTH_METADATA_URL,
   OAUTH_REGISTER_URL,
@@ -12,32 +11,27 @@ import { CliError } from './errors.js';
 import type { AnyApiConfig, TokenResponse } from './types.js';
 
 const CLI_CLIENT_NAME = 'AnyAPI CLI';
-// Register one reusable public CLI client that can support both the loopback
-// authorization-code flow and the device flow.
+// The reusable public CLI client signs in with the device flow; registration
+// still names loopback redirect URIs because the endpoint requires some.
 const LOOPBACK_REDIRECT_URIS = ['http://127.0.0.1/callback', 'http://localhost/callback'];
 
 export interface OAuthEndpoints {
-  authorizationEndpoint: string;
   deviceAuthorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint: string;
 }
 
 export interface ResolveClientIdOptions {
-  includeTrialClient?: boolean;
   commandName?: string;
 }
 
-// resolveOAuthEndpoints prefers RFC 8414 metadata and shares connect's existing
-// hardcoded fallback behavior with device login.
+// resolveOAuthEndpoints prefers RFC 8414 metadata and falls back to the
+// hardcoded endpoints.
 export async function resolveOAuthEndpoints(client: AnyApiClient): Promise<OAuthEndpoints> {
   try {
     const meta = await client.oauthMetadata(OAUTH_METADATA_URL);
-    // Preserve connect's existing all-or-fallback behavior for its required
-    // authorization and token endpoints.
-    if (meta.authorization_endpoint && meta.token_endpoint) {
+    if (meta.token_endpoint) {
       return {
-        authorizationEndpoint: meta.authorization_endpoint,
         deviceAuthorizationEndpoint: meta.device_authorization_endpoint || OAUTH_DEVICE_AUTHORIZATION_URL,
         tokenEndpoint: meta.token_endpoint,
         registrationEndpoint: meta.registration_endpoint || OAUTH_REGISTER_URL,
@@ -49,9 +43,9 @@ export async function resolveOAuthEndpoints(client: AnyApiClient): Promise<OAuth
   return fallbackEndpoints();
 }
 
-// resolveClientId preserves connect's trial-client priority when requested.
-// Device login deliberately uses the reusable non-trial CLI client so it starts
-// an account-backed sign-in instead of taking ownership of a trial upgrade.
+// resolveClientId returns the reusable non-trial CLI client, registering it on
+// first use. A trial's own client is never used here: continuing a trial goes
+// through the device authorization its 402 carried (see connect.ts).
 export async function resolveClientId(
   config: AnyApiConfig,
   client: AnyApiClient,
@@ -59,13 +53,6 @@ export async function resolveClientId(
   configPath: string,
   options: ResolveClientIdOptions = {},
 ): Promise<string> {
-  if (options.includeTrialClient !== false) {
-    const trialClientId = config.clientId?.trim();
-    if (trialClientId) {
-      return trialClientId;
-    }
-  }
-
   const cliClientId = config.cliClientId?.trim();
   if (cliClientId) {
     return cliClientId;
@@ -90,8 +77,9 @@ export async function resolveClientId(
   return clientId;
 }
 
-// connectionConfigFromToken maps either OAuth grant's response onto the same
-// persisted config fields.
+// connectionConfigFromToken maps an OAuth token response onto the persisted
+// config fields. It clears the trial key's fields and any saved trial upgrade,
+// which describe a credential this session replaces.
 export function connectionConfigFromToken(
   token: TokenResponse,
   now: Date = new Date(),
@@ -103,6 +91,12 @@ export function connectionConfigFromToken(
     refreshToken: token.refresh_token,
     ...(oauthClientId ? { oauthClientId } : {}),
     scope: token.scope,
+    keyId: undefined,
+    capUsd: undefined,
+    expiresAt: undefined,
+    verificationStatus: undefined,
+    clientId: undefined,
+    pendingUpgrade: undefined,
   };
   if (typeof token.expires_in === 'number' && Number.isFinite(token.expires_in)) {
     patch.accessTokenExpiresAt = new Date(now.getTime() + token.expires_in * 1000).toISOString();
@@ -145,7 +139,6 @@ export function openBrowser(url: string): void {
 
 function fallbackEndpoints(): OAuthEndpoints {
   return {
-    authorizationEndpoint: OAUTH_AUTHORIZE_URL,
     deviceAuthorizationEndpoint: OAUTH_DEVICE_AUTHORIZATION_URL,
     tokenEndpoint: OAUTH_TOKEN_URL,
     registrationEndpoint: OAUTH_REGISTER_URL,

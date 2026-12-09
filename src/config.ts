@@ -1,4 +1,5 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { CONFIG_DIR_NAME, CONFIG_FILE_NAME } from './constants.js';
@@ -21,10 +22,20 @@ export async function readConfig(configPath = getConfigPath()): Promise<AnyApiCo
   }
 }
 
+// writeConfig replaces the file atomically: the JSON goes to a private temp file
+// beside it, which is then renamed over the config. A concurrent reader sees the
+// old file or the new one, never a half-written one.
 export async function writeConfig(config: AnyApiConfig, configPath = getConfigPath()): Promise<void> {
   await mkdir(dirname(configPath), { recursive: true, mode: 0o700 });
-  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  await chmod(configPath, 0o600).catch(() => undefined);
+  const tempPath = `${configPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tempPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    await chmod(tempPath, 0o600).catch(() => undefined);
+    await rename(tempPath, configPath);
+  } catch (error) {
+    await rm(tempPath, { force: true });
+    throw error;
+  }
 }
 
 export async function mergeConfig(config: AnyApiConfig, configPath = getConfigPath()): Promise<AnyApiConfig> {

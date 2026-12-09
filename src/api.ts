@@ -32,6 +32,8 @@ export interface SignupOptions {
 
 export interface RunOptions {
   idempotencyKey?: string;
+  /** The per-request spending ceiling, sent as the gateway's max_cost_usd. */
+  maxCostUsd?: string;
   noWait?: boolean;
   onAccepted?: (snapshot: RequestSnapshot) => void;
 }
@@ -155,11 +157,11 @@ export class AnyApiClient {
     return readSearchResponse(body);
   }
 
+  // describe reads the keyless public detail route. The gateway serves it with
+  // the same handler as the authenticated /v1/apis/{sku}, so a key adds nothing.
   async describe(sku: string): Promise<CatalogApi> {
-    const body = await this.requestJson<unknown>(`${this.restBaseUrl}/apis/${encodeURIComponent(sku)}`, {
-      headers: this.authHeaders(),
-    });
-    return readDiscoveryApi(body);
+    const url = new URL(`/public/try/${encodeURIComponent(sku)}/schema`, this.catalogUrl);
+    return readDiscoveryApi(await this.requestJson<unknown>(url));
   }
 
   // run always fetches the FULL result. Response shaping (fields/max_items/summary/
@@ -167,7 +169,8 @@ export class AnyApiClient {
   // costs nothing; no shape params are sent upstream.
   async run(sku: string, input: unknown, options: RunOptions = {}): Promise<RunResult | RequestSnapshot> {
     const url = new URL(`${this.restBaseUrl}/run/${encodeURIComponent(sku)}`);
-    const response = await this.requestJson<RunResult | RequestSnapshot>(url, {
+    if (options.maxCostUsd !== undefined) url.searchParams.set('max_cost_usd', options.maxCostUsd);
+    const { body: response, requestId } = await this.request<RunResult | RequestSnapshot>(url, {
       method: 'POST',
       headers: {
         ...this.authHeaders(),
@@ -177,7 +180,9 @@ export class AnyApiClient {
       },
       body: JSON.stringify(input),
     });
-    if (!isRequestSnapshot(response)) return response;
+    // The result body carries no request id; the header does. Keeping it in the
+    // envelope lets a saved result be quoted to report-bug later.
+    if (!isRequestSnapshot(response)) return requestId ? { ...response, requestId } : response;
     options.onAccepted?.(response);
     if (options.noWait) return response;
     return this.waitRequest(response.requestId, response);
@@ -197,7 +202,7 @@ export class AnyApiClient {
       await delay(Math.max(1, snapshot.retryAfterSeconds ?? 2) * 1000);
       snapshot = await this.pollRequest(requestId, deadline);
     }
-    if (snapshot.status === 'succeeded' && snapshot.result) return snapshot.result;
+    if (snapshot.status === 'succeeded' && snapshot.result) return { ...snapshot.result, requestId };
     if (snapshot.resultExpired) throw new CliError(`Request ${requestId} succeeded, but its result expired.`);
     throw new CliError(`Request ${requestId} ended with ${snapshot.error?.code ?? snapshot.status}.`);
   }
@@ -215,6 +220,15 @@ export class AnyApiClient {
         await delay(Math.max(1, error.retryAfterSeconds ?? 2) * 1000);
       }
     }
+  }
+
+  // accountRead GETs one of the read-only account routes (/v1/requests,
+  // /v1/usage, /v1/transactions) with the given query parameters, unchanged.
+  // Their amounts are USD as the gateway sends them.
+  async accountRead(path: 'requests' | 'usage' | 'transactions', params: Record<string, string | undefined>): Promise<unknown> {
+    const url = new URL(`${this.restBaseUrl}/${path}`);
+    for (const [name, value] of Object.entries(compactObject(params))) url.searchParams.set(name, value);
+    return this.requestJson<unknown>(url, { headers: this.authHeaders() });
   }
 
   async balance(): Promise<unknown> {
@@ -244,6 +258,14 @@ export class AnyApiClient {
     });
   }
 
+  // withSignInHint tells the caller how to recover when an OAuth access token is
+  // refused: the session behind it expired or was revoked, and only signing in
+  // again mints a new one. The server's own message is kept in front.
+  private withSignInHint(message: string, status: number): string {
+    if (status !== 401 || !this.apiKey?.startsWith('aa_at_')) return message;
+    return `${message.replace(/\.$/, '')}. Your AnyAPI sign-in is no longer valid; run anyapi login to sign in again.`;
+  }
+
   private authHeaders(): Record<string, string> {
     return this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {};
   }
@@ -252,18 +274,25 @@ export class AnyApiClient {
     input: string | URL,
     init?: RequestInit,
   ): Promise<T> {
+    return (await this.request<T>(input, init)).body;
+  }
+
+  private async request<T>(
+    input: string | URL,
+    init?: RequestInit,
+  ): Promise<{ body: T; requestId: string }> {
     const response = await this.fetchImpl(input, init);
     const body = await parseBody(response);
     if (!response.ok) {
       throw new ApiError(
-        errorMessage(body, response.status),
+        this.withSignInHint(errorMessage(body, response.status), response.status),
         response.status,
         body,
         response.headers.get(REQUEST_ID_HEADER) ?? '',
         retryAfterSeconds(response.headers.get('retry-after')),
       );
     }
-    return body as T;
+    return { body: body as T, requestId: response.headers.get(REQUEST_ID_HEADER) ?? '' };
   }
 }
 

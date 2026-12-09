@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loginCommand, signupCommand } from '../src/commands.js';
+import { loginCommand, runCommand, signupCommand } from '../src/commands.js';
+import { connectCommand } from '../src/connect.js';
 import { getConfigPath, readConfig, writeConfig } from '../src/config.js';
 import type { CommandContext } from '../src/io.js';
 import type { FetchLike } from '../src/types.js';
@@ -333,6 +334,112 @@ describe('device token polling', () => {
     await expect(loginCommand(ctx, {}, { ...fakeClock().dependencies, openUrl: () => undefined }))
       .rejects.toThrow('Timed out waiting for AnyAPI sign-in');
     expect(signalAborted).toBe(true);
+  });
+});
+
+describe('trial continuation', () => {
+  const pendingUpgrade = {
+    clientId: 'aa_client_trial',
+    deviceCode: 'trial-device-secret',
+    tokenEndpoint: TOKEN_URL,
+    verificationUri: 'https://getanyapi.com/dashboard/authorize',
+    verificationUriComplete: 'https://getanyapi.com/dashboard/authorize?user_code=TRIA-LCAP',
+    userCode: 'TRIA-LCAP',
+    interval: 5,
+    expiresAt: '1970-01-01T00:10:00.000Z',
+  };
+  const trialFields = {
+    apiKey: 'aa_live_trial',
+    keyId: 'key_trial',
+    capUsd: 0.05,
+    expiresAt: '2026-08-09T12:00:00.000Z',
+    verificationStatus: 'pending',
+    clientId: 'aa_client_trial',
+  };
+
+  it('saves the device authorization a trial_cap_reached 402 carries', async () => {
+    const homeDir = await tempDir();
+    await writeConfig(trialFields, getConfigPath(homeDir));
+    const ctx = commandContext(homeDir, async () => json({
+      error: 'trial_cap_reached',
+      message: 'Trial budget used up; no charge for this call.',
+      upgrade: {
+        authorizationServer: 'https://api.getanyapi.com/.well-known/oauth-authorization-server',
+        scope: 'run balance:read',
+        clientId: 'aa_client_trial',
+        device: {
+          verificationUriComplete: pendingUpgrade.verificationUriComplete,
+          verificationUri: pendingUpgrade.verificationUri,
+          userCode: pendingUpgrade.userCode,
+          deviceCode: pendingUpgrade.deviceCode,
+          tokenEndpoint: TOKEN_URL,
+          grantType: 'urn:ietf:params:oauth:grant-type:device_code',
+          interval: 5,
+          expiresIn: 600,
+        },
+      },
+    }, 402));
+
+    await expect(runCommand(ctx, {}, 'reddit.search', { input: '{"query":"x"}' })).rejects.toThrow('trial_cap_reached');
+
+    const saved = (await readConfig(getConfigPath(homeDir))).pendingUpgrade;
+    expect(saved).toMatchObject({ ...pendingUpgrade, expiresAt: expect.any(String) });
+    expect(ctx.stderr.read()?.toString()).toContain('run anyapi connect');
+  });
+
+  it('connect polls the saved trial device authorization, with no localhost callback', async () => {
+    const homeDir = await tempDir();
+    await writeConfig({ ...trialFields, pendingUpgrade }, getConfigPath(homeDir));
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const ctx = commandContext(homeDir, async (input, init) => {
+      requests.push({ url: String(input), init });
+      if (String(input) === TOKEN_URL) return json(tokenResponse());
+      throw new Error(`Unexpected URL: ${String(input)}`);
+    });
+
+    await connectCommand(ctx, fakeClock().dependencies);
+
+    expect(requests.map((request) => request.url)).toEqual([TOKEN_URL]);
+    expect(form(requests[0])).toEqual({
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      device_code: 'trial-device-secret',
+      client_id: 'aa_client_trial',
+    });
+    expect(await readConfig(getConfigPath(homeDir))).toEqual({
+      apiKey: 'aa_at_access',
+      refreshToken: 'aa_rt_refresh',
+      oauthClientId: 'aa_client_trial',
+      scope: 'run balance:read',
+      accessTokenExpiresAt: '1970-01-01T01:00:05.000Z',
+    });
+    expect(output(ctx)).toContain(pendingUpgrade.verificationUriComplete);
+  });
+
+  it('connect without a saved trial upgrade signs in with the device flow', async () => {
+    const homeDir = await configuredHome();
+    const ctx = commandContext(homeDir, flowFetch(() => json(tokenResponse())));
+
+    await connectCommand(ctx, { ...fakeClock().dependencies, openUrl: () => undefined });
+
+    expect((await readConfig(getConfigPath(homeDir))).apiKey).toBe('aa_at_access');
+    expect(output(ctx)).toContain('Code: ABCD-EFGH');
+  });
+
+  it('device login clears the replaced trial key fields', async () => {
+    const homeDir = await tempDir();
+    await writeConfig({ ...trialFields, cliClientId: 'aa_client_existing' }, getConfigPath(homeDir));
+    const ctx = commandContext(homeDir, flowFetch(() => json(tokenResponse())));
+
+    await loginCommand(ctx, {}, { ...fakeClock().dependencies, openUrl: () => undefined });
+
+    expect(await readConfig(getConfigPath(homeDir))).toEqual({
+      apiKey: 'aa_at_access',
+      cliClientId: 'aa_client_existing',
+      refreshToken: 'aa_rt_refresh',
+      oauthClientId: 'aa_client_existing',
+      scope: 'run balance:read',
+      accessTokenExpiresAt: '1970-01-01T01:00:05.000Z',
+    });
   });
 });
 

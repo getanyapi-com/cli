@@ -22,24 +22,30 @@ node dist/index.js --help
 anyapi init
 anyapi search reddit
 anyapi describe reddit.search
-anyapi run reddit.search --input '{"query":"anyapi","limit":5}'
+anyapi run reddit.search --input '{"query":"anyapi"}'
 ```
 
 `anyapi init` mints a **free trial key** when none is available (about $0.05 of requests, no account created, self-expires in 7 days), saves it to `~/.anyapi/config.json`, and installs the bundled agent skills. When the trial budget runs out, `anyapi connect` upgrades past it with one human approval.
 
+`npx` runs the CLI without installing it. To call `anyapi` directly, install it once with `npm install -g anyapi-cli`; otherwise prefix each command with `npx -y anyapi-cli@latest`.
+
 ## Commands
 
 - `anyapi signup [--label <label>] [--show-key]` - mint a free trial key and save it locally. The secret is not printed unless you pass `--show-key`.
-- `anyapi connect` - upgrade past the free trial via a one-URL OAuth 2.1 approval (Authorization Code + PKCE over a loopback callback). Prints a single consent URL for a human to open; on approval the CLI stores the access token and keeps working.
+- `anyapi connect` - upgrade past the free trial with one human approval, from any machine. After a run returns `trial_cap_reached`, connect prints the approval link from that response, waits while the human approves in their own browser, and saves the new credential; the trial's receipt carries over. With no capped trial to continue it signs in like `anyapi login`. No localhost callback is involved, so it works on remote and headless machines.
 - `anyapi login` - sign in to an AnyAPI account immediately with the OAuth 2.0 device flow. The CLI prints a verification URL and user code, opens the complete URL when possible, and waits without binding a localhost callback.
 - `anyapi login --api-key aa_live_...` - manual-key compatibility path: store an existing dashboard key locally without starting OAuth.
 - `anyapi search <query>` - search the public catalog and print SKU, name, and USD price terms.
   `--category <cat>` and `--platform <platform>` scope the search, and either one works without a query.
 - `anyapi list [--category <cat>]` - list catalog APIs.
-- `anyapi describe <sku>` - print the authenticated API definition, including opaque schemas and gateway-published USD pricing, lane order, and failover metadata.
-- `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Always saves the full result; shape flags trim only the stdout view.
+- `anyapi describe <sku>` - print the API definition, including opaque schemas and gateway-published USD pricing, lane order, and failover metadata. No key needed.
+- `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Always saves the full result; shape flags trim only the stdout view. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
 - `anyapi view [path] [--last [sku]] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [--json]` - re-shape a saved run file locally. Zero network, zero cost.
-- `anyapi balance` - print the remaining USD balance.
+- `anyapi balance` - print the remaining USD balance, to the precision the gateway returns.
+- `anyapi requests list [--limit N] [--before <cursor>]` - list the last 24 hours of requests with outcome and USD cost, newest first. Pass the printed `nextCursor` as `--before` for the next page.
+- `anyapi requests get <id>` / `anyapi requests wait <id>` - read or wait on one durable request.
+- `anyapi usage [--days 7|30|90]` - USD spend per SKU and per day.
+- `anyapi transactions [--limit N] [--before <cursor>]` - wallet top-ups and charges in USD, newest first.
 - `anyapi report-bug <summary> [--details <text>] [--sku <sku>] [--request-id <id>] [--contact <email>]` - tell us something is broken: a wrong or empty result, a misleading error, a price that looks off. Free, never charged. `--request-id` from the failing run is the most useful thing you can attach, because it reaches the stored run and its upstream error body.
 - `anyapi feedback <summary> [--details <text>] [--sku <sku>] [--request-id <id>] [--contact <email>]` - tell us something that is not a defect: a missing API, a missing field, confusing docs. Free, never charged.
 - `anyapi init [--all] [--yes]` - mint a trial key if none exists, install bundled agent skills, and show or apply MCP setup snippets.
@@ -48,8 +54,11 @@ anyapi run reddit.search --input '{"query":"anyapi","limit":5}'
 Auth resolution order is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`, then trial self-signup. When the trial budget is spent, runs return HTTP 402 `trial_cap_reached`; run `anyapi connect` to continue.
 
 Use `login` for immediate account-backed OAuth on any device. Use `connect` to
-upgrade and continue an existing free trial while preserving its trial receipt.
+continue a free trial that hit its cap while preserving its trial receipt.
 OAuth access tokens refresh automatically from the saved session before expiry.
+Parallel CLI processes share one refresh: the first takes a lock on the config
+file and the rest use the token it saved. If the session itself has expired or
+was revoked, commands say so and ask you to run `anyapi login`.
 
 ## Gateway and CLI responsibilities
 
@@ -87,7 +96,7 @@ If a key is already running, the CLI asks you to retry shortly with the same key
 
 ## Run output and local shaping
 
-`run` always fetches and saves the **full** result to `.anyapi/<sku>-<timestamp>.json` and prints the path, `costUsd`, and `items`. Shaping is **local**: `--jq`, `--fields`, `--max-items`, and `--summary` trim only what is printed to stdout, never the saved file.
+`run` always fetches and saves the **full** result to `.anyapi/<sku>-<timestamp>-<random>.json` (the random part keeps parallel runs apart) and prints the path, `costUsd`, and `items`. The saved envelope carries the run's `requestId` for `anyapi report-bug --request-id`. A gateway hint about the result itself (`paging_unavailable:`, `malformed_query:`, `date_adjusted:`) is kept in the file and printed; the `large_result:` hint is dropped because local shaping is free. Shaping is **local**: `--jq`, `--fields`, `--max-items`, and `--summary` trim only what is printed to stdout, never the saved file.
 
 Because the full result is on disk, you pay once and re-slice it forever at zero cost with `anyapi view`:
 
