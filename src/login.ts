@@ -33,7 +33,6 @@ export async function deviceLoginCommand(
   const client = new AnyApiClient({ fetchImpl: ctx.fetchImpl });
   const endpoints = await resolveOAuthEndpoints(client);
   const clientId = await resolveClientId(config, client, endpoints.registrationEndpoint, configPath, {
-    includeTrialClient: false,
     commandName: 'anyapi login',
   });
 

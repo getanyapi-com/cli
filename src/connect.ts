@@ -1,161 +1,88 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AnyApiClient } from './api.js';
 import { getConfigPath, mergeConfig, readConfig } from './config.js';
-import { OAUTH_SCOPE } from './constants.js';
 import { CliError } from './errors.js';
 import { writeLine, type CommandContext } from './io.js';
-import {
-  connectionConfigFromToken,
-  openBrowser,
-  resolveClientId,
-  resolveOAuthEndpoints,
-} from './oauth.js';
-import { buildAuthorizeUrl, createPkce, randomState } from './pkce.js';
-import type { TokenResponse } from './types.js';
+import { deviceLoginCommand, pollForToken, type DeviceLoginDependencies } from './login.js';
+import { connectionConfigFromToken } from './oauth.js';
+import type { PendingUpgrade, TokenResponse } from './types.js';
 
-export { connectionConfigFromToken, resolveClientId } from './oauth.js';
-
-const CALLBACK_PATH = '/callback';
-const CONNECT_TIMEOUT_MS = 5 * 60 * 1000;
-// connectCommand connects an AnyAPI wallet with a one-URL OAuth 2.1 Authorization
-// Code + PKCE approval over a loopback callback. It resolves an OAuth client id
-// (trial client, a previously registered CLI client, or a fresh Dynamic Client
-// Registration), runs the browser consent, exchanges the code, and stores the
-// access token as the active apiKey. Works from a cold start with no trial key.
-export async function connectCommand(ctx: CommandContext): Promise<void> {
+// connectCommand continues past the free trial with the OAuth device flow, so it
+// works from any machine: the human approves in their own browser and the CLI
+// collects the credential by polling, with no localhost callback to reach.
+//
+// When a run hit trial_cap_reached, the gateway's 402 carried a device
+// authorization linked to this trial, and the CLI saved it. Approving that one
+// keeps the trial's receipt and retires the trial key, so connect polls it.
+// Otherwise there is nothing trial-linked to continue and connect is a plain
+// account sign-in, the same as `anyapi login`.
+export async function connectCommand(ctx: CommandContext, dependencies: DeviceLoginDependencies = {}): Promise<void> {
+  const now = dependencies.now ?? Date.now;
   const configPath = getConfigPath(ctx.homeDir);
-  const config = await readConfig(configPath);
+  const pending = (await readConfig(configPath)).pendingUpgrade;
+  if (!pending) {
+    await deviceLoginCommand(ctx, dependencies);
+    return;
+  }
+  // An expired continuation is not the same as none: signing in without it
+  // would drop the trial. The next capped run hands back a fresh link.
+  const remainingSeconds = Math.floor((Date.parse(pending.expiresAt) - now()) / 1000);
+  if (!(remainingSeconds > 0)) {
+    throw new CliError(
+      'The approval link saved when this trial hit its spend cap has expired. Run your command again: '
+        + 'the trial_cap_reached response (no charge) carries a fresh link. Then run anyapi connect.',
+    );
+  }
+
+  writeLine(ctx.stdout, 'Hand this link to your human to approve continued spend:');
+  writeLine(ctx.stdout, pending.verificationUriComplete);
+  writeLine(ctx.stdout, `If it does not open, they can go to ${pending.verificationUri} and enter the code ${pending.userCode}.`);
+  writeLine(ctx.stdout, 'Waiting for approval...');
 
   const client = new AnyApiClient({ fetchImpl: ctx.fetchImpl });
-  const endpoints = await resolveOAuthEndpoints(client);
-  const clientId = await resolveClientId(config, client, endpoints.registrationEndpoint, configPath, {
-    includeTrialClient: true,
-    commandName: 'anyapi connect',
-  });
-  const pkce = createPkce();
-  const state = randomState();
-
-  const { code, redirectUri } = await runLoopbackFlow(ctx, {
-    authorizationEndpoint: endpoints.authorizationEndpoint,
-    clientId,
-    codeChallenge: pkce.challenge,
-    state,
-  });
-
-  const token = await client.exchangeToken(endpoints.tokenEndpoint, {
-    grant_type: 'authorization_code',
-    code,
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    code_verifier: pkce.verifier,
-  });
-
-  await mergeConfig(connectionConfigFromToken(token, new Date(), clientId), configPath);
+  const token = await pollForToken(client, pending.tokenEndpoint, pending.clientId, {
+    device_code: pending.deviceCode,
+    user_code: pending.userCode,
+    verification_uri: pending.verificationUri,
+    verification_uri_complete: pending.verificationUriComplete,
+    expires_in: remainingSeconds,
+    interval: pending.interval,
+  }, { now, sleep: dependencies.sleep ?? defaultSleep });
+  await mergeConfig(connectionConfigFromToken(token, new Date(now()), pending.clientId), configPath);
   printConnected(ctx, token);
 }
 
-interface LoopbackParams {
-  authorizationEndpoint: string;
-  clientId: string;
-  codeChallenge: string;
-  state: string;
-}
-
-// runLoopbackFlow binds an ephemeral loopback port, prints the single consent
-// URL, opens it best-effort, and resolves once the browser returns to /callback.
-async function runLoopbackFlow(ctx: CommandContext, params: LoopbackParams): Promise<{ code: string; redirectUri: string }> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let redirectUri = '';
-    const server = createServer();
-    const timer = setTimeout(() => {
-      finish(() => reject(new CliError('Timed out after 5 minutes waiting for approval. Re-run anyapi connect.')));
-    }, CONNECT_TIMEOUT_MS);
-
-    function finish(action: () => void): void {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      server.close();
-      action();
-    }
-
-    server.on('request', (req, res) => {
-      handleCallback(req, res, params.state, {
-        onCode: (code) => finish(() => resolve({ code, redirectUri })),
-        onError: (message) => finish(() => reject(new CliError(message))),
-      });
-    });
-    server.on('error', (error) => finish(() => reject(error)));
-
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
-      const authorizeUrl = buildAuthorizeUrl({
-        authorizationEndpoint: params.authorizationEndpoint,
-        clientId: params.clientId,
-        redirectUri,
-        scope: OAUTH_SCOPE,
-        state: params.state,
-        codeChallenge: params.codeChallenge,
-      });
-      printConsentUrl(ctx, authorizeUrl);
-      openBrowser(authorizeUrl);
-    });
-  });
-}
-
-interface CallbackHandlers {
-  onCode: (code: string) => void;
-  onError: (message: string) => void;
-}
-
-function handleCallback(req: IncomingMessage, res: ServerResponse, expectedState: string, handlers: CallbackHandlers): void {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-  if (url.pathname !== CALLBACK_PATH) {
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('Not found');
-    return;
-  }
-  const params = url.searchParams;
-  if (params.get('state') !== expectedState) {
-    respondHtml(res, 400, 'State mismatch. You can close this tab and re-run anyapi connect.');
-    handlers.onError('OAuth state mismatch - the callback did not match this request. Re-run anyapi connect.');
-    return;
-  }
-  const error = params.get('error');
-  if (error) {
-    respondHtml(res, 200, 'Authorization was declined. You can close this tab.');
-    handlers.onError(error === 'access_denied' ? 'Authorization was declined by the human.' : `Authorization failed: ${error}.`);
-    return;
-  }
-  const code = params.get('code');
-  if (!code) {
-    respondHtml(res, 400, 'Missing authorization code. You can close this tab.');
-    handlers.onError('OAuth callback did not include an authorization code.');
-    return;
-  }
-  respondHtml(res, 200, 'Connected. You can close this tab and return to your agent.');
-  handlers.onCode(code);
-}
-
-function respondHtml(res: ServerResponse, status: number, message: string): void {
-  const html = `<!doctype html><meta charset="utf-8"><title>AnyAPI</title><body style="font-family:system-ui;padding:2rem"><p>${message}</p></body>`;
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(html);
-}
-
-function printConsentUrl(ctx: CommandContext, url: string): void {
-  writeLine(ctx.stdout, 'Hand this URL to your human to approve continued spend:');
-  writeLine(ctx.stdout, url);
-  writeLine(ctx.stdout, 'Waiting for approval (up to 5 minutes)...');
+// pendingUpgradeFrom reads the device authorization a trial_cap_reached 402
+// carries, so a later `anyapi connect` can collect the credential it mints.
+export function pendingUpgradeFrom(body: unknown, now: number = Date.now()): PendingUpgrade | undefined {
+  const upgrade = isRecord(body) && isRecord(body.upgrade) ? body.upgrade : undefined;
+  const device = upgrade && isRecord(upgrade.device) ? upgrade.device : undefined;
+  if (!upgrade || !device) return undefined;
+  const fields = [upgrade.clientId, device.deviceCode, device.tokenEndpoint, device.verificationUri,
+    device.verificationUriComplete, device.userCode];
+  if (!fields.every((value) => typeof value === 'string' && value !== '')) return undefined;
+  if (typeof device.expiresIn !== 'number' || !(device.expiresIn > 0)) return undefined;
+  return {
+    clientId: upgrade.clientId as string,
+    deviceCode: device.deviceCode as string,
+    tokenEndpoint: device.tokenEndpoint as string,
+    verificationUri: device.verificationUri as string,
+    verificationUriComplete: device.verificationUriComplete as string,
+    userCode: device.userCode as string,
+    ...(typeof device.interval === 'number' && device.interval > 0 ? { interval: device.interval } : {}),
+    expiresAt: new Date(now + device.expiresIn * 1000).toISOString(),
+  };
 }
 
 function printConnected(ctx: CommandContext, token: TokenResponse): void {
   writeLine(ctx.stdout, 'Connected. Your human approved continued spend.');
   writeLine(ctx.stdout, `Scope: ${token.scope}`);
   writeLine(ctx.stdout, 'Access token saved to ~/.anyapi/config.json. Keep working - there is no key to swap by hand.');
+}
+
+function defaultSleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

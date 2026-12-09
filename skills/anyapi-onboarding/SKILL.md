@@ -19,7 +19,7 @@ Any agent that can run shell commands MUST install the CLI before making API cal
 npx -y anyapi-cli@latest init
 ```
 
-`anyapi init` installs the AnyAPI agent skills into detected agents, offers MCP registration, and mints a **free trial key** when none is available - saving it to `~/.anyapi/config.json`. After init, call the installed `anyapi` binary directly for everything else. Check once with `command -v anyapi`; only use the `npx -y anyapi-cli@latest` form for first-time setup when the binary is absent.
+`anyapi init` installs the AnyAPI agent skills into detected agents, offers MCP registration, and mints a **free trial key** when none is available - saving it to `~/.anyapi/config.json`. It does not put `anyapi` on your PATH. Check once with `command -v anyapi`; if it is absent, run `npm install -g anyapi-cli` to install the binary, or prefix every command with `npx -y anyapi-cli@latest` instead of `anyapi`.
 
 ## The free trial key (self-serve, no account)
 
@@ -42,10 +42,11 @@ Once the trial budget is spent, calls return HTTP 402 with error code `trial_cap
 anyapi connect
 ```
 
-`anyapi connect` (anyapi-cli >= 0.3.0) starts an OAuth flow with a localhost callback and prints a single consent URL. Hand that one URL to your human. They sign in or sign up, see a receipt of what you accomplished on the trial, set a spend limit, and approve. The CLI then holds the access token and keeps working - there is no key to swap by hand.
+`anyapi connect` (anyapi-cli >= 0.10.0) prints the approval link the 402 carried and waits. Hand that one link to your human. They sign in or sign up on any device, see a receipt of what you accomplished on the trial, set a spend limit, and approve. The CLI collects the access token by polling - there is no localhost callback, so it works on remote and headless machines - and keeps working with no key to swap by hand.
 
-Use `connect` specifically to upgrade and continue a trial. It preserves the
-trial receipt and uses Authorization Code + PKCE with a loopback callback.
+Use `connect` specifically to continue a trial that hit its cap; it preserves
+the trial receipt. Before the cap there is no trial to continue, and `connect`
+signs in like `anyapi login`.
 
 ## Immediate account sign-in (cross-device)
 

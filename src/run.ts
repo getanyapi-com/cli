@@ -69,7 +69,9 @@ export function buildRunOutputPath(
 ): string {
   const safeSku = sku.replace(/[^a-zA-Z0-9._-]/g, "_");
   const timestamp = date.toISOString().replace(/[:.]/g, "-");
-  return join(cwd, ".anyapi", `${safeSku}-${timestamp}.json`);
+  // The random suffix keeps parallel runs started in the same millisecond from
+  // writing over each other's paid result.
+  return join(cwd, ".anyapi", `${safeSku}-${timestamp}-${randomUUID()}.json`);
 }
 
 export async function writeRunOutput(
@@ -94,16 +96,44 @@ export function summarizeRun(
   );
 }
 
-// stripServerHint removes the server's `hint` field from a run envelope. The hint
-// recommends server-side reshaping, which is the wrong advice for CLI users (local
-// shaping over the saved file is free), so it is dropped from both the saved file
-// and stdout.
-export function stripServerHint(result: RunResult): RunResult {
-  if (!("hint" in result)) {
+// keptHintLine is the line that reports a gateway hint left after
+// stripLargeResultHint. Callers write it to stderr in every output mode, so the
+// caller always sees it and stdout stays valid JSON under --json.
+export function keptHintLine(result: RunResult): string | undefined {
+  return typeof result.hint === "string" && result.hint !== ""
+    ? `hint: ${result.hint}`
+    : undefined;
+}
+
+// parseMaxCost checks --max-cost before any request. A blank value would send
+// an empty max_cost_usd, which the gateway reads as no ceiling at all.
+export function parseMaxCost(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed) || !(Number(trimmed) > 0)) {
+    throw new CliError("--max-cost must be a positive USD amount, for example 0.05.");
+  }
+  return trimmed;
+}
+
+// stripLargeResultHint removes the `large_result:` part of the server's `hint`.
+// That part recommends server-side reshaping, which is the wrong advice for CLI
+// users (local shaping over the saved file is free). The gateway joins several
+// `<kind>: ` hints with spaces, and every other kind (paging_unavailable,
+// malformed_query, date_adjusted, or one added later) tells the caller
+// something about the result itself, so it is kept in the file and on stdout.
+export function stripLargeResultHint(result: RunResult): RunResult {
+  if (typeof result.hint !== "string") {
     return result;
   }
-  const { hint, ...rest } = result as RunResult & { hint?: unknown };
-  return rest;
+  const kept = result.hint
+    .split(/\s+(?=[a-z]+(?:_[a-z]+)+: )/)
+    .filter((part) => !part.startsWith("large_result:"))
+    .join(" ");
+  const { hint, ...rest } = result;
+  return kept === "" ? rest : { ...rest, hint: kept };
 }
 
 // hintThresholdBytes is the saved-envelope size above which an unshaped run earns a
@@ -125,7 +155,7 @@ export function localRereadHint(
 // isTrialCapReached detects the 402 the gateway returns once a trial key's spend
 // cap is reached (error code trial_cap_reached). No charge is made for the
 // blocked call.
-export function isTrialCapReached(error: unknown): boolean {
+export function isTrialCapReached(error: unknown): error is ApiError {
   if (!(error instanceof ApiError) || error.status !== 402) {
     return false;
   }
@@ -136,17 +166,15 @@ export function isTrialCapReached(error: unknown): boolean {
   return keys.some((value) => value === "trial_cap_reached");
 }
 
-// formatTrialCapMessage relays the server's upgrade guidance (which names
-// `anyapi connect`) when present, else a local default pointing at the same
-// command.
+// formatTrialCapMessage relays the server's upgrade guidance when present, else a
+// local default, then says how the CLI collects the credential: `anyapi connect`
+// polls the device authorization the 402 carried, from any machine.
 export function formatTrialCapMessage(error: unknown): string {
   const serverMessage = trialCapServerMessage(error);
-  if (serverMessage) {
-    return serverMessage;
-  }
   return [
-    "This trial key has reached its spend cap. No charge was made for the blocked call.",
-    "Upgrade past the trial with one human approval: anyapi connect",
+    serverMessage ??
+      "This trial key has reached its spend cap. No charge was made for the blocked call.",
+    "With the CLI, run anyapi connect: it prints the approval link for your human, waits for the approval, and saves the new credential.",
   ].join("\n");
 }
 

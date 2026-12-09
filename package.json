@@ -1,6 +1,6 @@
 {
   "name": "anyapi-cli",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Official CLI for AnyAPI, a unified marketplace for scraping and data APIs.",
   "type": "module",
   "bin": {
@@ -35,10 +35,12 @@
   "license": "MIT",
   "dependencies": {
     "commander": "^12.1.0",
-    "jq-wasm": "^3.0.0-jq-1.8.2"
+    "jq-wasm": "^3.0.0-jq-1.8.2",
+    "proper-lockfile": "^4.1.2"
   },
   "devDependencies": {
     "@types/node": "^26.1.0",
+    "@types/proper-lockfile": "^4.1.4",
     "typescript": "^6.0.3",
     "vitest": "^3.2.6"
   }

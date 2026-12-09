@@ -49,13 +49,13 @@ export function printTable(rows: string[][]): string {
     .join('\n');
 }
 
+// formatUsdNumber keeps every digit the gateway sends (it bills in units of
+// $0.00001), so sub-cent spend stays visible at any balance. Sub-dollar amounts
+// show at least four decimals and larger ones at least two.
 function formatUsdNumber(value: number): string {
   if (value === 0) {
     return '0.00';
   }
-  if (Math.abs(value) < 1) {
-    const [whole, fraction = ''] = value.toFixed(6).split('.');
-    return `${whole}.${fraction.replace(/0+$/, '').padEnd(4, '0')}`;
-  }
-  return value.toFixed(2);
+  const [whole, fraction = ''] = value.toFixed(6).split('.');
+  return `${whole}.${fraction.replace(/0+$/, '').padEnd(Math.abs(value) < 1 ? 4 : 2, '0')}`;
 }

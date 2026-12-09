@@ -207,7 +207,7 @@ describe("run rate limit", () => {
 
     await runCommand(ctx, { apiKey: "aa_live_test" }, "reddit.search", { input: '{"query":"anyapi"}', json: true });
 
-    expect(JSON.parse(ctx.stdout.read()?.toString().trim())).toEqual(result);
+    expect(JSON.parse(ctx.stdout.read()?.toString().trim())).toEqual({ ...result, requestId: "req_running" });
     expect(calls.filter((call) => call.startsWith("POST"))).toHaveLength(1);
     expect(calls.slice(1).every((call) => call.endsWith("/requests/req_running"))).toBe(true);
     expect(calls).toHaveLength(3);
@@ -227,30 +227,76 @@ function commandContext(fetchImpl: FetchLike): CommandContext {
 }
 
 describe("run output paths", () => {
-  it("uses sku and a file-safe ISO timestamp under .anyapi", () => {
-    const path = buildRunOutputPath(
-      "reddit.search",
-      new Date("2026-07-05T19:20:30.456Z"),
-      "/tmp/project",
-    );
-    expect(path).toBe(
-      join(
-        "/tmp/project",
-        ".anyapi",
-        "reddit.search-2026-07-05T19-20-30-456Z.json",
-      ),
-    );
+  const date = new Date("2026-07-05T19:20:30.456Z");
+  const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+  it("uses sku, a file-safe ISO timestamp, and a random suffix under .anyapi", () => {
+    const path = buildRunOutputPath("reddit.search", date, "/tmp/project");
+    expect(path.startsWith(join("/tmp/project", ".anyapi", "reddit.search-2026-07-05T19-20-30-456Z-"))).toBe(true);
+    expect(path).toMatch(new RegExp(`-${uuid}\\.json$`));
+  });
+
+  it("gives parallel runs started in the same millisecond different files", () => {
+    expect(buildRunOutputPath("reddit.search", date, "/tmp/project"))
+      .not.toBe(buildRunOutputPath("reddit.search", date, "/tmp/project"));
   });
 
   it("replaces unsafe sku characters", () => {
-    const path = buildRunOutputPath(
-      "web/scrape test",
-      new Date("2026-07-05T19:20:30.456Z"),
-      "/tmp/project",
+    const path = buildRunOutputPath("web/scrape test", date, "/tmp/project");
+    expect(path).toMatch(new RegExp(`/web_scrape_test-2026-07-05T19-20-30-456Z-${uuid}\\.json$`));
+  });
+});
+
+describe("run envelope", () => {
+  it("saves the request id from the response header with the result", async () => {
+    const ctx = commandContext(async () => Response.json(
+      { output: { found: true, data: {} }, provider: "AnyAPI", costUsd: 0.001, items: 0 },
+      { headers: { "X-Anyapi-Request-Id": "req_sync" } },
+    ));
+
+    await runCommand(ctx, { apiKey: "aa_live_test" }, "reddit.search", { input: "{}", json: true });
+
+    expect(JSON.parse(ctx.stdout.read()?.toString().trim()).requestId).toBe("req_sync");
+  });
+
+  it("drops only the large_result hint and shows the others", async () => {
+    const hint = "malformed_query: X read this as word soup; send (a b) OR (c d). " +
+      "large_result: this response is ~40 KB. To keep future runs small, re-run with `fields`. " +
+      "paging_unavailable: this result came from a source that cannot return a nextCursor.";
+    const ctx = commandContext(async () => Response.json(
+      { output: { found: true, data: {} }, provider: "AnyAPI", costUsd: 0.001, items: 0, hint },
+    ));
+
+    await runCommand(ctx, { apiKey: "aa_live_test" }, "twitter.search", { input: "{}", json: true });
+
+    expect(JSON.parse(ctx.stdout.read()?.toString().trim()).hint).toBe(
+      "malformed_query: X read this as word soup; send (a b) OR (c d). " +
+      "paging_unavailable: this result came from a source that cannot return a nextCursor.",
     );
-    expect(path.endsWith("web_scrape_test-2026-07-05T19-20-30-456Z.json")).toBe(
-      true,
-    );
+  });
+
+  it.each([
+    ["--json", { json: true }],
+    ["--json --summary", { json: true, summary: true }],
+  ])("prints a kept hint on stderr with %s, keeping stdout valid JSON", async (_name, flags) => {
+    const ctx = commandContext(async () => Response.json({
+      output: { found: true, data: {} }, costUsd: 0.001, items: 0,
+      hint: "malformed_query: X read this as word soup.",
+    }));
+
+    await runCommand(ctx, { apiKey: "aa_live_test" }, "twitter.search", { input: "{}", ...flags });
+
+    expect(ctx.stderr.read()?.toString()).toContain("hint: malformed_query: X read this as word soup.");
+    expect(() => JSON.parse(ctx.stdout.read()?.toString().trim())).not.toThrow();
+  });
+
+  it.each(["", "  ", "0", "-1", "abc"])("rejects --max-cost %j before any request", async (maxCost) => {
+    let called = false;
+    const ctx = commandContext(async () => { called = true; return Response.json({}); });
+
+    await expect(runCommand(ctx, { apiKey: "aa_live_test" }, "reddit.search", { input: "{}", json: true, maxCost }))
+      .rejects.toThrow("--max-cost must be a positive USD amount");
+    expect(called).toBe(false);
   });
 });
 
@@ -281,6 +327,23 @@ describe("failed run traceability", () => {
       .rejects.toThrow(
         "all providers failed (request 0a508adc-c7d7-4734-a43e-fdbb3d3b7b0e)",
       );
+  });
+
+  it("tells an OAuth session refused with 401 to sign in again, keeping the server message", async () => {
+    const fetchImpl: FetchLike = async () =>
+      new Response(JSON.stringify({ error: "invalid credential" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    const client = new AnyApiClient({
+      apiKey: "aa_at_expired",
+      fetchImpl,
+      restBaseUrl: "https://example.test/v1",
+    });
+
+    await expect(client.balance()).rejects.toThrow(
+      /^invalid credential\. Your AnyAPI sign-in is no longer valid; run anyapi login to sign in again\.$/,
+    );
   });
 
   it("leaves the message alone when the response carries no request id", async () => {
@@ -322,8 +385,8 @@ describe("402 handling", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);
       expect(isTrialCapReached(error)).toBe(true);
-      expect(formatTrialCapMessage(error)).toBe(
-        "Trial budget used up; run anyapi connect.",
+      expect(formatTrialCapMessage(error)).toMatch(
+        /^Trial budget used up; run anyapi connect\.\nWith the CLI, run anyapi connect/,
       );
     }
   });

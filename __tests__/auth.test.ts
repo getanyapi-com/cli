@@ -165,6 +165,77 @@ describe('auth resolution', () => {
     expect(refreshClientId).toBe(expectedClientId);
     expect(await readConfig(configPath)).toMatchObject({ oauthClientId: expectedClientId });
   });
+
+  it('refreshes exactly once when parallel callers find the same expiring session', async () => {
+    const dir = await tempDir();
+    const configPath = getConfigPath(dir);
+    await writeConfig({
+      apiKey: 'aa_at_0',
+      refreshToken: 'aa_rt_0',
+      oauthClientId: 'aa_client_login',
+      accessTokenExpiresAt: '2026-08-02T12:00:30.000Z',
+      scope: 'run balance:read',
+    }, configPath);
+    // The token endpoint behaves like the gateway: each refresh token works once,
+    // and presenting a used one revokes the whole grant.
+    const server = { generation: 0, used: new Set<string>(), revoked: false, refreshes: 0 };
+    const fetchImpl: FetchLike = async (input, init) => {
+      const url = String(input);
+      if (url === METADATA_URL) {
+        return Response.json({ authorization_endpoint: 'https://auth.example.test/authorize', token_endpoint: TOKEN_URL });
+      }
+      if (url !== TOKEN_URL) throw new Error(`Unexpected URL: ${url}`);
+      await new Promise((resolve) => setImmediate(resolve));
+      const presented = new URLSearchParams(String(init?.body)).get('refresh_token') ?? '';
+      server.refreshes += 1;
+      if (server.used.has(presented)) server.revoked = true;
+      if (server.revoked || presented !== `aa_rt_${server.generation}`) {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      server.used.add(presented);
+      server.generation += 1;
+      return Response.json({
+        access_token: `aa_at_${server.generation}`,
+        token_type: 'Bearer',
+        expires_in: 3600,
+        refresh_token: `aa_rt_${server.generation}`,
+        scope: 'run balance:read',
+      });
+    };
+
+    const results = await Promise.all(Array.from({ length: 8 }, () => resolveApiKey({
+      env: {} as NodeJS.ProcessEnv,
+      configPath,
+      fetchImpl,
+      now: () => Date.parse('2026-08-02T12:00:00.000Z'),
+    })));
+
+    expect(server.refreshes).toBe(1);
+    expect(server.revoked).toBe(false);
+    expect(results.map((auth) => auth.apiKey)).toEqual(Array(8).fill('aa_at_1'));
+    expect(await readConfig(configPath)).toMatchObject({ apiKey: 'aa_at_1', refreshToken: 'aa_rt_1' });
+  });
+
+  it('tells the caller to sign in again when the refresh is refused', async () => {
+    const dir = await tempDir();
+    const configPath = getConfigPath(dir);
+    await writeConfig({
+      apiKey: 'aa_at_old',
+      refreshToken: 'aa_rt_revoked',
+      oauthClientId: 'aa_client_login',
+      accessTokenExpiresAt: '2026-08-02T12:00:00.000Z',
+    }, configPath);
+    const fetchImpl: FetchLike = async (input) => String(input) === METADATA_URL
+      ? Response.json({ authorization_endpoint: 'https://auth.example.test/authorize', token_endpoint: TOKEN_URL })
+      : Response.json({ error: 'invalid_grant' }, { status: 400 });
+
+    await expect(resolveApiKey({
+      env: {} as NodeJS.ProcessEnv,
+      configPath,
+      fetchImpl,
+      now: () => Date.parse('2026-08-02T12:00:00.000Z'),
+    })).rejects.toThrow('invalid_grant). Run anyapi login to sign in again.');
+  });
 });
 
 async function configWithKey(apiKey: string): Promise<string> {

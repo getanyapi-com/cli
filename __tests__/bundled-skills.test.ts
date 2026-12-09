@@ -30,9 +30,13 @@ describe('bundled agent skills', () => {
     expect(onboarding).toContain('OAuth device flow');
     expect(onboarding).toContain('does not bind a localhost callback');
     expect(onboarding).toContain('anyapi login --api-key aa_live_...');
+    expect(onboarding).toContain('It does not put `anyapi` on your PATH.');
 
     const run = readSkill('anyapi-run');
-    expect(run).toContain('anyapi run reddit.search --input');
+    // reddit.search takes no `limit`; the Quick Start example must run as written.
+    expect(run).toContain(`anyapi run reddit.search --input '{"query":"anyapi"}'`);
+    expect(run).not.toMatch(/reddit\.search --input '[^']*"limit"/);
+    expect(run).toContain('--max-pages');
     expect(run).toContain('--idempotency-key auto');
     expect(run).toContain('anyapi view --last');
     expect(run).toContain('costUsd');

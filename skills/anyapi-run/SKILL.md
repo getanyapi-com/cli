@@ -15,17 +15,50 @@ always fetches and saves the FULL result; you then shape it locally for free.
 ## Quick start
 
 ```sh
-anyapi run reddit.search --input '{"query":"anyapi","limit":5}'
+anyapi run reddit.search --input '{"query":"anyapi"}'
 ```
 
 Default output goes to:
 
 ```text
-.anyapi/<sku>-<timestamp>.json
+.anyapi/<sku>-<timestamp>-<random>.json
 ```
 
 The command prints the path, `costUsd`, and item count. Use the file path as
-context instead of pasting large JSON into chat.
+context instead of pasting large JSON into chat. Parallel runs never share a
+file. If the gateway says something about the result itself, the CLI prints it
+as a `hint:` line (for example `paging_unavailable:`, `malformed_query:`, or
+`date_adjusted:`); read it before trusting the result.
+
+## Pages and price ceilings
+
+To walk a paged result, let the CLI follow `nextCursor` instead of writing the
+loop yourself:
+
+```sh
+anyapi run reddit.post_comments --input '{"url":"https://www.reddit.com/r/IAmA/comments/z1c9z/i_am_barack_obama_president_of_the_united_states/"}' --max-pages 5 --max-cost 0.01
+```
+
+It works on SKUs whose input schema has a `cursor` field and refuses any other
+SKU before running anything. Each page is a separately billed run saved to its own file as soon as it
+arrives, so a later failure never loses a page you paid for. The CLI prints each
+page's cost and the total, and says when more pages remain. `--max-cost <usd>`
+is a price ceiling for each run (each page): sources that charge more are
+skipped, and a run with none left is refused with no charge.
+
+## Check what you spent
+
+```sh
+anyapi requests list            # last 24 hours: outcome and costUsd per request
+anyapi usage --days 7           # USD per SKU and per day
+anyapi transactions             # wallet top-ups and charges
+anyapi balance
+```
+
+All amounts are USD. Pass a printed `nextCursor` as `--before` to page back.
+`requests list` shows request inputs, so it needs an account API key
+(`anyapi login --api-key <key>` or `ANYAPI_API_KEY`); with an OAuth sign-in from
+`login` or `connect`, use `usage` and `transactions` instead.
 
 ## Avoid accidental duplicate charges
 
@@ -96,9 +129,14 @@ If a run returns HTTP 402 `trial_cap_reached`, the free trial budget is spent
 anyapi connect
 ```
 
-`anyapi connect` (anyapi-cli >= 0.3.0) prints a single OAuth consent URL. Hand
-that one URL to your human; they approve continued spend and set a limit, then
-the same commands keep working with no key to swap by hand.
+`anyapi connect` (anyapi-cli >= 0.10.0) prints the approval link from that 402
+and waits. Hand that one link to your human; they approve continued spend in
+their own browser, on any device, and the CLI saves the new credential. It needs
+no localhost callback, so it works on remote and headless machines too. The same
+commands then keep working with no key to swap by hand.
+
+If a command says your AnyAPI sign-in has expired or was revoked, run
+`anyapi login` and hand your human the link it prints.
 
 ## When a result looks wrong
 
@@ -113,7 +151,8 @@ anyapi report-bug "reels_search returned no items for a query with results" \
 
 `--request-id` is the single most useful thing to attach: it reaches the stored
 run and its upstream error body, so you never need to paste the payload. On a
-successful run it is the `requestId` in the result; on a FAILED run the CLI
+successful run it is the top-level `requestId` in the saved result file; on a
+FAILED run the CLI
 prints it in the error itself, as `all providers failed (request <id>)`. A
 report filed without it costs support a reconstruction from your customer id
 and a timestamp. Use `anyapi feedback` instead for what is not a defect, such as
