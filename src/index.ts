@@ -133,7 +133,7 @@ const requests = program
   .description("Inspect and resume durable requests.");
 requests
   .command("list")
-  .description("List recent requests with their outcome and USD cost, newest first (last 24 hours).")
+  .description("List recent requests with their outcome and USD cost, newest first (last 24 hours). Needs an account API key, not an OAuth sign-in.")
   .option("--limit <count>", "Requests per page.")
   .option("--before <cursor>", "The nextCursor from the previous page.")
   .action((options) => run(() => requestsListCommand(ctx, globalOptions(), options)));

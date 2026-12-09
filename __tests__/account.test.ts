@@ -7,7 +7,7 @@ import type { FetchLike } from '../src/types.js';
 
 describe('spend audit commands', () => {
   it.each([
-    ['requests list', (ctx: CommandContext) => requestsListCommand(ctx, { apiKey: 'aa_at_x' }, { limit: '20', before: '1765000000000' }),
+    ['requests list', (ctx: CommandContext) => requestsListCommand(ctx, { apiKey: 'aa_live_x' }, { limit: '20', before: '1765000000000' }),
       'https://api.getanyapi.com/v1/requests?limit=20&before=1765000000000'],
     ['usage', (ctx: CommandContext) => usageCommand(ctx, { apiKey: 'aa_at_x' }, { days: '7' }),
       'https://api.getanyapi.com/v1/usage?days=7'],
@@ -26,8 +26,19 @@ describe('spend audit commands', () => {
     await command(ctx);
 
     expect(url).toBe(expectedUrl);
-    expect(authorization).toBe('Bearer aa_at_x');
+    expect(authorization).toMatch(/^Bearer aa_(at|live)_x$/);
     expect(JSON.parse(ctx.stdout.read()?.toString())).toEqual(body);
+  });
+});
+
+describe('requests list with an OAuth sign-in', () => {
+  it('asks for an account API key without sending the request', async () => {
+    let called = false;
+    const ctx = commandContext(async () => { called = true; return Response.json({}); });
+
+    await expect(requestsListCommand(ctx, { apiKey: 'aa_at_x' }, {}))
+      .rejects.toThrow('Listing requests needs an account API key');
+    expect(called).toBe(false);
   });
 });
 

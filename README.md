@@ -42,7 +42,7 @@ anyapi run reddit.search --input '{"query":"anyapi"}'
 - `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Always saves the full result; shape flags trim only the stdout view. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file; it works on SKUs whose input has a `cursor` field and refuses others before running. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
 - `anyapi view [path] [--last [sku]] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [--json]` - re-shape a saved run file locally. Zero network, zero cost.
 - `anyapi balance` - print the remaining USD balance, to the precision the gateway returns.
-- `anyapi requests list [--limit N] [--before <cursor>]` - list the last 24 hours of requests with outcome and USD cost, newest first. Pass the printed `nextCursor` as `--before` for the next page.
+- `anyapi requests list [--limit N] [--before <cursor>]` - list the last 24 hours of requests with outcome and USD cost, newest first. Pass the printed `nextCursor` as `--before` for the next page. It shows request inputs, so it needs an account API key (`anyapi login --api-key <key>` or `ANYAPI_API_KEY`); an OAuth sign-in from `login` or `connect` cannot list requests.
 - `anyapi requests get <id>` / `anyapi requests wait <id>` - read or wait on one durable request.
 - `anyapi usage [--days 7|30|90]` - USD spend per SKU and per day.
 - `anyapi transactions [--limit N] [--before <cursor>]` - wallet top-ups and charges in USD, newest first.

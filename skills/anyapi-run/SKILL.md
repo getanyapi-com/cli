@@ -56,6 +56,9 @@ anyapi balance
 ```
 
 All amounts are USD. Pass a printed `nextCursor` as `--before` to page back.
+`requests list` shows request inputs, so it needs an account API key
+(`anyapi login --api-key <key>` or `ANYAPI_API_KEY`); with an OAuth sign-in from
+`login` or `connect`, use `usage` and `transactions` instead.
 
 ## Avoid accidental duplicate charges
 
