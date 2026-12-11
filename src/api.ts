@@ -1,6 +1,7 @@
 import { CATALOG_URL, REQUEST_ID_HEADER, REST_BASE_URL, SIGNUP_URL } from './constants.js';
 import { readCatalogResponse, readDiscoveryApi, readSearchResponse } from './discovery.js';
 import { ApiError, CliError, isRateLimited } from './errors.js';
+import { VERSION } from './version.js';
 import type {
   CatalogApi,
   CatalogResponse,
@@ -17,6 +18,13 @@ import type {
   SignupResponse,
   TokenResponse,
 } from './types.js';
+
+// Every gateway request names the CLI, so gateway telemetry can tell it from direct REST
+// callers. The version is the installed package's own.
+export const USER_AGENT = `anyapi-cli/${VERSION}`;
+
+// Every caller passes headers as a plain record; this keeps the User-Agent check simple.
+type ClientRequestInit = Omit<RequestInit, 'headers'> & { headers?: Record<string, string> };
 
 export interface AnyApiClientOptions {
   apiKey?: string;
@@ -272,16 +280,16 @@ export class AnyApiClient {
 
   private async requestJson<T>(
     input: string | URL,
-    init?: RequestInit,
+    init?: ClientRequestInit,
   ): Promise<T> {
     return (await this.request<T>(input, init)).body;
   }
 
   private async request<T>(
     input: string | URL,
-    init?: RequestInit,
+    init: ClientRequestInit = {},
   ): Promise<{ body: T; requestId: string }> {
-    const response = await this.fetchImpl(input, init);
+    const response = await this.fetchImpl(input, { ...init, headers: withUserAgent(init.headers ?? {}) });
     const body = await parseBody(response);
     if (!response.ok) {
       throw new ApiError(
@@ -339,4 +347,11 @@ function errorMessage(body: unknown, status: number): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// withUserAgent adds the CLI's User-Agent unless the headers already carry one under
+// any casing, so an explicit value wins and the request never carries two.
+function withUserAgent(headers: Record<string, string>): Record<string, string> {
+  const present = Object.keys(headers).some((name) => name.toLowerCase() === 'user-agent');
+  return present ? headers : { ...headers, 'User-Agent': USER_AGENT };
 }
