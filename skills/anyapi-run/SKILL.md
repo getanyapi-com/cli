@@ -9,8 +9,7 @@ allowed-tools: [Bash(anyapi *), Bash(npx anyapi-cli *)]
 
 ## When to use
 
-Use this after you know the SKU and have input JSON that matches the schema. `run`
-always fetches and saves the FULL result; you then shape it locally for free.
+Use this after you know the SKU and have input JSON that matches the schema. Check `command -v anyapi`. If absent, replace `anyapi` in every command with `npx -y anyapi-cli@latest`, even after `init`.
 
 ## Quick start
 
@@ -18,7 +17,7 @@ always fetches and saves the FULL result; you then shape it locally for free.
 anyapi run reddit.search --input '{"query":"anyapi"}'
 ```
 
-Default output goes to:
+Completed runs save the full result by default. With `--json`, the CLI prints to stdout and saves no file for `anyapi view`. The default file is:
 
 ```text
 .anyapi/<sku>-<timestamp>-<random>.json
@@ -110,8 +109,7 @@ specific file: `anyapi view .anyapi/web.scrape-....json --jq '.data'`.
 - `--json` on `run` prints to stdout and writes no file; on `view` it prints
   compact instead of pretty.
 
-Important: on `run`, these flags shape only the STDOUT view. They do NOT trim the
-saved file - it is always the full result, ready for `view` to re-slice.
+Shaping changes only stdout. Omit `--json` to keep the full file for `view`.
 
 ## Big result? Inspect, then slice
 
@@ -164,6 +162,6 @@ human's task to ask permission first.
 ## Tips
 
 - Prefer `--jq` for anything non-trivial; use `--fields`/`--max-items` for quick trims.
-- A wrong jq expression prints the error and exits non-zero. Your data is safe in
-  the saved file - just fix the expression and re-run `view`.
+- A wrong jq expression prints the error and exits non-zero. If you saved the result,
+  fix the expression and re-run `view`.
 - Prices and run costs are always USD.

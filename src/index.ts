@@ -80,7 +80,7 @@ program
 program
   .command("run")
   .description(
-    "Run an AnyAPI SKU. Always saves the full result; shape flags trim only the stdout view.",
+    "Save the full result by default. Use --json for stdout only, with no file for anyapi view.",
   )
   .argument("<sku>", "API SKU.")
   .option("--input <json>", "JSON input body.")

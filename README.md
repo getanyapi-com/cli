@@ -2,11 +2,13 @@
 
 Official CLI for [AnyAPI](https://getanyapi.com): any API, one key, one USD wallet, pay per request.
 
-## Install
+## Run without installing
 
 ```sh
 npx -y anyapi-cli@latest --help
 ```
+
+To use the `anyapi` command directly, install it with `npm install -g anyapi-cli`. Otherwise, replace `anyapi` in every command with `npx -y anyapi-cli@latest`, even after `init`.
 
 For local development:
 
@@ -18,16 +20,16 @@ node dist/index.js --help
 
 ## Quick start
 
+Search, list and describe are public. Inspect the schema before setup. The last command runs the API and uses your trial or wallet balance.
+
 ```sh
-anyapi init
-anyapi search reddit
-anyapi describe reddit.search
-anyapi run reddit.search --input '{"query":"anyapi"}'
+npx -y anyapi-cli@latest search reddit
+npx -y anyapi-cli@latest describe reddit.search
+npx -y anyapi-cli@latest init
+npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
 ```
 
 `anyapi init` mints a **free trial key** when none is available (about $0.05 of requests, no account created, self-expires in 7 days), saves it to `~/.anyapi/config.json`, and installs the bundled agent skills. When the trial budget runs out, `anyapi connect` upgrades past it with one human approval.
-
-`npx` runs the CLI without installing it. To call `anyapi` directly, install it once with `npm install -g anyapi-cli`; otherwise prefix each command with `npx -y anyapi-cli@latest`.
 
 ## Commands
 
@@ -39,7 +41,7 @@ anyapi run reddit.search --input '{"query":"anyapi"}'
   `--category <cat>` and `--platform <platform>` scope the search, and either one works without a query.
 - `anyapi list [--category <cat>]` - list catalog APIs.
 - `anyapi describe <sku>` - print the API definition, including opaque schemas and gateway-published USD pricing, lane order, and failover metadata. No key needed.
-- `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Always saves the full result; shape flags trim only the stdout view. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file; it works on SKUs whose input has a `cursor` field and refuses others before running. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
+- `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Completed runs save the full result by default. With `--json`, the CLI prints to stdout and saves no file for `anyapi view`. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file; it works on SKUs whose input has a `cursor` field and refuses others before running. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
 - `anyapi view [path] [--last [sku]] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [--json]` - re-shape a saved run file locally. Zero network, zero cost.
 - `anyapi balance` - print the remaining USD balance, to the precision the gateway returns.
 - `anyapi requests list [--limit N] [--before <cursor>]` - list the last 24 hours of requests with outcome and USD cost, newest first. Pass the printed `nextCursor` as `--before` for the next page. It shows request inputs, so it needs an account API key (`anyapi login --api-key <key>` or `ANYAPI_API_KEY`); an OAuth sign-in from `login` or `connect` cannot list requests.
@@ -96,9 +98,9 @@ If a key is already running, the CLI asks you to retry shortly with the same key
 
 ## Run output and local shaping
 
-`run` always fetches and saves the **full** result to `.anyapi/<sku>-<timestamp>-<random>.json` (the random part keeps parallel runs apart) and prints the path, `costUsd`, and `items`. The saved envelope carries the run's `requestId` for `anyapi report-bug --request-id`. A gateway hint about the result itself (`paging_unavailable:`, `malformed_query:`, `date_adjusted:`) is kept in the file and printed; the `large_result:` hint is dropped because local shaping is free. Shaping is **local**: `--jq`, `--fields`, `--max-items`, and `--summary` trim only what is printed to stdout, never the saved file.
+By default, a completed `run` saves the **full** result to `.anyapi/<sku>-<timestamp>-<random>.json` (the random part keeps parallel runs apart) and prints the path, `costUsd`, and `items`. The saved envelope carries the run's `requestId` for `anyapi report-bug --request-id`. A gateway hint about the result itself (`paging_unavailable:`, `malformed_query:`, `date_adjusted:`) is kept in the file and printed; the `large_result:` hint is dropped because local shaping is free. Shaping is **local**: `--jq`, `--fields`, `--max-items`, and `--summary` trim only what is printed to stdout, never the saved file.
 
-Because the full result is on disk, you pay once and re-slice it forever at zero cost with `anyapi view`:
+With `--json`, the CLI prints the result or the requested selection to stdout and saves no file. Omit `--json` to re-slice the saved result locally for free with `anyapi view`:
 
 ```sh
 # One paid run, saved in full:

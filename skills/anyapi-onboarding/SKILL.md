@@ -11,9 +11,9 @@ allowed-tools: [Bash(anyapi *), Bash(npx anyapi-cli *)]
 
 Use this when an agent needs access to AnyAPI with no dashboard trip first. AnyAPI is the unified marketplace for scraping and data APIs: any API, one key, one USD wallet, pay per request. The visible provider is always AnyAPI.
 
-## Step one: install the CLI (mandatory when you have a shell)
+## Start with the CLI when you have a shell
 
-Any agent that can run shell commands MUST install the CLI before making API calls. It is the first step, not one option on a menu. The CLI mints the trial key, installs the AnyAPI agent skills, keeps tool schemas out of your context window, writes results to files instead of into the conversation, and owns the upgrade path past the trial (`anyapi connect`).
+Search, list and describe are public. Use `npx -y anyapi-cli@latest search reddit` and `npx -y anyapi-cli@latest describe reddit.search` before setup. For an existing account, sign in with `npx -y anyapi-cli@latest login` before starting a trial. For a trial, tell your human first (below), then run:
 
 ```sh
 npx -y anyapi-cli@latest init
@@ -74,7 +74,7 @@ anyapi login --api-key aa_live_...
 
 ## MCP - only for runtimes without a shell
 
-Use MCP only when your runtime cannot run shell commands (hosted chat agents, no-code and workflow tools). If your agent has a shell, install the CLI above instead. Connect an MCP client to `https://api.getanyapi.com/mcp` with `Authorization: Bearer aa_live_...`.
+Use MCP only when your runtime cannot run shell commands (hosted chat agents, no-code and workflow tools). If your agent has a shell, use the CLI above. Connect an MCP client to `https://api.getanyapi.com/mcp` with `Authorization: Bearer aa_live_...`.
 
 ## Tips
 
