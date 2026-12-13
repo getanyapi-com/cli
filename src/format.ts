@@ -1,4 +1,4 @@
-import type { CatalogApi, PricingOffer } from './types.js';
+import type { CatalogApi, LinearPricingOffer, PricingOffer } from './types.js';
 
 export function formatUsd(value: unknown): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -33,10 +33,25 @@ export function formatCatalogPrice(api: CatalogApi): string {
 // per item, which is what the customer's `limit` actually moves.
 export function formatPricingOffer(offer: PricingOffer): string {
   const rate = `${formatRateUsd(offer.maxPer1kUsd)}${REQUEST_RATE_LABEL}`;
-  if (offer.model === 'flat') {
-    return `from ${rate}`;
+  const filePart = offer.filePrice
+    ? `${formatUsd(offer.filePrice.baseUsd)} + ${formatUsd(offer.filePrice.perGbUsd)} per GB of the file, at most `
+    : '';
+  if (offer.model !== 'flat' && offer.rates) {
+    return `${filePart}${formatRatedTerms(offer, offer.rates)}; overall at most ${rate}`;
   }
-  return `up to ${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})`;
+  const terms = offer.model === 'flat'
+    ? rate
+    : `${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})`;
+  return filePart ? `${filePart}${terms}` : `${offer.model === 'flat' ? 'from' : 'up to'} ${terms}`;
+}
+
+// The per-call cap depends on the chosen value, so every value's rate is shown,
+// cheapest first with equal prices in value order; no single rate stands for all.
+function formatRatedTerms(offer: LinearPricingOffer, rates: NonNullable<LinearPricingOffer['rates']>): string {
+  const values = Object.entries(rates.perUnitUsd)
+    .sort(([a, aUsd], [b, bUsd]) => aUsd - bUsd || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([value, usd]) => `${value} ${formatUsd(usd)}`);
+  return `${formatUsd(offer.baseUsd)} + the chosen ${rates.field}'s rate per ${offer.unit} (${values.join(', ')})`;
 }
 
 export function printTable(rows: string[][]): string {

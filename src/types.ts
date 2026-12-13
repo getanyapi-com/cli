@@ -106,6 +106,21 @@ export interface TokenResponse {
   scope: string;
 }
 
+/** An alternative charge by downloaded file size; the call costs the lower of this and the offer's maximum. */
+export interface FilePrice {
+  baseUsd: number;
+  perGbUsd: number;
+}
+
+/** Per-value unit prices for one input field, e.g. a download quality. */
+export interface PricingRates {
+  field: string;
+  perUnitUsd: Record<string, number>;
+  billedUnit: string;
+  billedPerUnit: number;
+  addedBilledUnits: number;
+}
+
 export interface FlatPricingOffer {
   model: 'flat';
   unit: 'request';
@@ -113,6 +128,7 @@ export interface FlatPricingOffer {
   maxUsd: number;
   /** the same maximum per 1,000 requests, published by the gateway */
   maxPer1kUsd: number;
+  filePrice?: FilePrice;
 }
 
 export interface LinearPricingOffer {
@@ -124,6 +140,8 @@ export interface LinearPricingOffer {
   maxUsd: number;
   /** the same ceiling per 1,000 requests, published by the gateway */
   maxPer1kUsd: number;
+  rates?: PricingRates;
+  filePrice?: FilePrice;
 }
 
 export type PricingOffer = FlatPricingOffer | LinearPricingOffer;
