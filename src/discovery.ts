@@ -3,7 +3,9 @@ import type {
   CatalogResponse,
   DiscoveryLane,
   DiscoveryPricing,
+  FilePrice,
   PricingOffer,
+  PricingRates,
   SearchResponse,
 } from './types.js';
 
@@ -107,24 +109,60 @@ function readPricing(value: unknown): DiscoveryPricing | undefined {
 // maxPer1kUsd for 1,000 of them. Both are read from the wire and neither is
 // derived here, because scaling dollars in binary floating point turns the
 // published 96.6 into 96.60000000000001 on 20 of the live catalog's prices.
+// `rates` and `filePrice` are optional; present but malformed invalidates the
+// offer, as a malformed required price term does.
 function readOffer(value: unknown): PricingOffer | undefined {
   const record = asRecord(value);
   const model = stringValue(record?.model);
   const unit = stringValue(record?.unit);
   const maxUsd = usdNumber(record?.maxUsd);
   const maxPer1kUsd = usdNumber(record?.maxPer1kUsd);
-  if (maxUsd === undefined || maxPer1kUsd === undefined) {
+  if (!record || maxUsd === undefined || maxPer1kUsd === undefined) {
     return undefined;
   }
-  if (model === 'flat' && unit === 'request') {
-    return { model, unit, maxUsd, maxPer1kUsd };
+  const filePrice = hasOwn(record, 'filePrice') ? readFilePrice(record.filePrice) : null;
+  if (filePrice === undefined) {
+    return undefined;
   }
-  const baseUsd = usdNumber(record?.baseUsd);
-  const perUnitUsd = usdNumber(record?.perUnitUsd);
-  if (model === 'linear' && unit && baseUsd !== undefined && perUnitUsd !== undefined) {
-    return { model, unit, baseUsd, perUnitUsd, maxUsd, maxPer1kUsd };
+  const fileTerms = filePrice ? { filePrice } : {};
+  if (model === 'flat' && unit === 'request') {
+    return { model, unit, maxUsd, maxPer1kUsd, ...fileTerms };
+  }
+  const baseUsd = usdNumber(record.baseUsd);
+  const perUnitUsd = usdNumber(record.perUnitUsd);
+  const rates = hasOwn(record, 'rates') ? readRates(record.rates) : null;
+  if (model === 'linear' && unit && baseUsd !== undefined && perUnitUsd !== undefined && rates !== undefined) {
+    return { model, unit, baseUsd, perUnitUsd, maxUsd, maxPer1kUsd, ...(rates ? { rates } : {}), ...fileTerms };
   }
   return undefined;
+}
+
+function readFilePrice(value: unknown): FilePrice | undefined {
+  const record = asRecord(value);
+  const baseUsd = usdNumber(record?.baseUsd);
+  const perGbUsd = usdNumber(record?.perGbUsd);
+  return baseUsd !== undefined && perGbUsd !== undefined ? { baseUsd, perGbUsd } : undefined;
+}
+
+function readRates(value: unknown): PricingRates | undefined {
+  const record = asRecord(value);
+  const field = stringValue(record?.field);
+  const billedUnit = stringValue(record?.billedUnit);
+  const billedPerUnit = countValue(record?.billedPerUnit);
+  const addedBilledUnits = countValue(record?.addedBilledUnits);
+  const prices = asRecord(record?.perUnitUsd);
+  if (!field || !billedUnit || billedPerUnit === undefined || addedBilledUnits === undefined || !prices) {
+    return undefined;
+  }
+  const perUnitUsd: Record<string, number> = {};
+  for (const [option, price] of Object.entries(prices)) {
+    const usd = usdNumber(price);
+    if (usd === undefined) {
+      return undefined;
+    }
+    perUnitUsd[option] = usd;
+  }
+  return { field, perUnitUsd, billedUnit, billedPerUnit, addedBilledUnits };
 }
 
 function readLanes(value: unknown): DiscoveryLane[] {
@@ -221,6 +259,10 @@ function finiteNumber(value: unknown): number | undefined {
 function usdNumber(value: unknown): number | undefined {
   const parsed = finiteNumber(value);
   return parsed !== undefined && parsed >= 0 ? parsed : undefined;
+}
+
+function countValue(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 function stringValue(value: unknown): string | undefined {

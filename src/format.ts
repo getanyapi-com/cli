@@ -1,4 +1,4 @@
-import type { CatalogApi, PricingOffer } from './types.js';
+import type { CatalogApi, LinearPricingOffer, PricingOffer } from './types.js';
 
 export function formatUsd(value: unknown): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -33,10 +33,24 @@ export function formatCatalogPrice(api: CatalogApi): string {
 // per item, which is what the customer's `limit` actually moves.
 export function formatPricingOffer(offer: PricingOffer): string {
   const rate = `${formatRateUsd(offer.maxPer1kUsd)}${REQUEST_RATE_LABEL}`;
-  if (offer.model === 'flat') {
-    return `from ${rate}`;
+  const terms = offer.model === 'flat'
+    ? rate
+    : `${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})${formatRates(offer)}`;
+  if (offer.filePrice) {
+    return `${formatUsd(offer.filePrice.baseUsd)} + ${formatUsd(offer.filePrice.perGbUsd)} per GB of the file, at most ${terms}`;
   }
-  return `up to ${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})`;
+  return `${offer.model === 'flat' ? 'from' : 'up to'} ${terms}`;
+}
+
+// Per-value rates read cheapest first; equal prices fall back to value order.
+function formatRates(offer: LinearPricingOffer): string {
+  if (!offer.rates) {
+    return '';
+  }
+  const values = Object.entries(offer.rates.perUnitUsd)
+    .sort(([a, aUsd], [b, bUsd]) => aUsd - bUsd || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([value, usd]) => `${value} ${formatUsd(usd)}`);
+  return `; ${offer.rates.field}: ${values.join(', ')} per ${offer.unit}`;
 }
 
 export function printTable(rows: string[][]): string {

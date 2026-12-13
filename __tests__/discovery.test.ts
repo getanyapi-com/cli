@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AnyApiClient } from '../src/api.js';
-import { formatCatalogPrice } from '../src/format.js';
+import { formatCatalogPrice, formatPricingOffer } from '../src/format.js';
 import type { FetchLike } from '../src/types.js';
 
 const catalogResponse = {
@@ -88,6 +88,43 @@ describe('customer-safe discovery reader', () => {
     const api = (await client.catalog()).apis[0]!;
 
     expect(formatCatalogPrice(api)).toBe('from USD 0.90/1k req');
+  });
+
+  // youtube.video_download as the live gateway publishes it, plus filePrice.
+  const videoDownloadOffer = {
+    model: 'linear',
+    unit: 'video minute',
+    baseUsd: 0.00219,
+    perUnitUsd: 0.00348,
+    maxUsd: 30.12769,
+    maxPer1kUsd: 30127.69,
+    rates: {
+      field: 'quality',
+      perUnitUsd: { '1080p': 0.04184, '360p': 0.00348, '480p': 0.00603, '720p': 0.02379 },
+      billedUnit: 'video second',
+      billedPerUnit: 60,
+      addedBilledUnits: 1,
+    },
+    filePrice: { baseUsd: 0.00219, perGbUsd: 0.12 },
+  };
+
+  it('keeps per-value rates and the file price on offers and prints them', async () => {
+    const pricing = { from: videoDownloadOffer, failoverMaxUsd: 30.12769, failoverMaxPer1kUsd: 30127.69 };
+    const client = clientFor({
+      apis: [{ ...catalogResponse.apis[0], pricing, lanes: [{ pricing: videoDownloadOffer }] }],
+    });
+
+    const api = (await client.catalog()).apis[0]!;
+
+    expect(api.pricing).toEqual(pricing);
+    expect(api.lanes).toEqual([{ pricing: videoDownloadOffer }]);
+    const rated = '(USD 0.00219 + USD 0.00348/video minute); '
+      + 'quality: 360p USD 0.00348, 480p USD 0.00603, 720p USD 0.02379, 1080p USD 0.04184 per video minute';
+    expect(formatCatalogPrice(api)).toBe(
+      `USD 0.00219 + USD 0.1200 per GB of the file, at most USD 30127.69/1k req ${rated}`,
+    );
+    const { filePrice: _filePrice, ...ratedOnly } = api.pricing.from;
+    expect(formatPricingOffer(ratedOnly)).toBe(`up to USD 30127.69/1k req ${rated}`);
   });
 
   it('rejects offers published without the per-1k rate', async () => {
