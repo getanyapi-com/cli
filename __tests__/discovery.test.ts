@@ -118,13 +118,12 @@ describe('customer-safe discovery reader', () => {
 
     expect(api.pricing).toEqual(pricing);
     expect(api.lanes).toEqual([{ pricing: videoDownloadOffer }]);
-    const rated = '(USD 0.00219 + USD 0.00348/video minute); '
-      + 'quality: 360p USD 0.00348, 480p USD 0.00603, 720p USD 0.02379, 1080p USD 0.04184 per video minute';
-    expect(formatCatalogPrice(api)).toBe(
-      `USD 0.00219 + USD 0.1200 per GB of the file, at most USD 30127.69/1k req ${rated}`,
-    );
+    const rated = "USD 0.00219 + the chosen quality's rate per video minute "
+      + '(360p USD 0.00348, 480p USD 0.00603, 720p USD 0.02379, 1080p USD 0.04184); '
+      + 'overall at most USD 30127.69/1k req';
+    expect(formatCatalogPrice(api)).toBe(`USD 0.00219 + USD 0.1200 per GB of the file, at most ${rated}`);
     const { filePrice: _filePrice, ...ratedOnly } = api.pricing.from;
-    expect(formatPricingOffer(ratedOnly)).toBe(`up to USD 30127.69/1k req ${rated}`);
+    expect(formatPricingOffer(ratedOnly)).toBe(rated);
   });
 
   it('rejects offers published without the per-1k rate', async () => {

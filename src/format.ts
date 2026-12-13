@@ -33,24 +33,25 @@ export function formatCatalogPrice(api: CatalogApi): string {
 // per item, which is what the customer's `limit` actually moves.
 export function formatPricingOffer(offer: PricingOffer): string {
   const rate = `${formatRateUsd(offer.maxPer1kUsd)}${REQUEST_RATE_LABEL}`;
+  const filePart = offer.filePrice
+    ? `${formatUsd(offer.filePrice.baseUsd)} + ${formatUsd(offer.filePrice.perGbUsd)} per GB of the file, at most `
+    : '';
+  if (offer.model !== 'flat' && offer.rates) {
+    return `${filePart}${formatRatedTerms(offer, offer.rates)}; overall at most ${rate}`;
+  }
   const terms = offer.model === 'flat'
     ? rate
-    : `${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})${formatRates(offer)}`;
-  if (offer.filePrice) {
-    return `${formatUsd(offer.filePrice.baseUsd)} + ${formatUsd(offer.filePrice.perGbUsd)} per GB of the file, at most ${terms}`;
-  }
-  return `${offer.model === 'flat' ? 'from' : 'up to'} ${terms}`;
+    : `${rate} (${formatUsd(offer.baseUsd)} + ${formatUsd(offer.perUnitUsd)}/${offer.unit})`;
+  return filePart ? `${filePart}${terms}` : `${offer.model === 'flat' ? 'from' : 'up to'} ${terms}`;
 }
 
-// Per-value rates read cheapest first; equal prices fall back to value order.
-function formatRates(offer: LinearPricingOffer): string {
-  if (!offer.rates) {
-    return '';
-  }
-  const values = Object.entries(offer.rates.perUnitUsd)
+// The per-call cap depends on the chosen value, so every value's rate is shown,
+// cheapest first with equal prices in value order; no single rate stands for all.
+function formatRatedTerms(offer: LinearPricingOffer, rates: NonNullable<LinearPricingOffer['rates']>): string {
+  const values = Object.entries(rates.perUnitUsd)
     .sort(([a, aUsd], [b, bUsd]) => aUsd - bUsd || (a < b ? -1 : a > b ? 1 : 0))
     .map(([value, usd]) => `${value} ${formatUsd(usd)}`);
-  return `; ${offer.rates.field}: ${values.join(', ')} per ${offer.unit}`;
+  return `${formatUsd(offer.baseUsd)} + the chosen ${rates.field}'s rate per ${offer.unit} (${values.join(', ')})`;
 }
 
 export function printTable(rows: string[][]): string {
