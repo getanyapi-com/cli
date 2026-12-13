@@ -11,6 +11,8 @@ function readSkill(name: string): string {
 describe('bundled agent skills', () => {
   it('document the current discovery, execution, and onboarding commands', () => {
     const discover = readSkill('anyapi-discover');
+    expect(discover).toContain('Search, list and describe are public');
+    expect(discover).not.toContain('Describe is authenticated');
     expect(discover).toContain('anyapi search <query>');
     expect(discover).toContain('anyapi search --category <cat> --platform <platform>');
     expect(discover).toContain('anyapi list --category <cat>');
@@ -40,6 +42,12 @@ describe('bundled agent skills', () => {
     expect(run).toContain('--idempotency-key auto');
     expect(run).toContain('anyapi view --last');
     expect(run).toContain('costUsd');
+    expect(run).toContain('saves no file for `anyapi view`');
+    expect(run).not.toMatch(/always fetches and saves/i);
+    for (const skill of [discover, onboarding, run]) {
+      expect(skill).toContain('command -v anyapi');
+      expect(skill).toContain('npx -y anyapi-cli@latest');
+    }
   });
 
   it('contains no legacy discovery commands, flat price aliases, or credit fields', () => {

@@ -13,14 +13,14 @@ Use this before running an unknown task. Search or list first, then describe the
 
 ## Quick start
 
+Search, list and describe are public. You can use them before `init`. Check `command -v anyapi`. If absent, replace `anyapi` in every command with `npx -y anyapi-cli@latest`, even after `init`.
+
 ```sh
 anyapi search "reddit posts"
 anyapi search --platform reddit
 anyapi list --category social
 anyapi describe reddit.search
 ```
-
-Search and list are public. Describe is authenticated because it returns the full API definition.
 
 ## Discovery loop
 
@@ -38,8 +38,7 @@ Search and list are public. Describe is authenticated because it returns the ful
   scope with no query lists every API on that platform or in that category.
 - `anyapi list --category <cat>` narrows by category.
 - `anyapi describe <sku>` prints input schema, output schema, and USD pricing. It needs no key.
-- Discovery pricing is always nested under `pricing`; ranked search reports
-  `relevance` per result and `ranking` for the response.
+- Search and list show names, SKUs and prices. Describe returns the full offer nested under `pricing`.
 - Treat `pricing.from`, `pricing.failoverMaxUsd`, lane order, and `failover` as
   authoritative facts published by the AnyAPI gateway.
 - Do not derive pricing or failover from the lane list, and do not reject discovery

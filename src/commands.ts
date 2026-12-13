@@ -262,6 +262,7 @@ export async function initCommand(ctx: CommandContext, global: GlobalOptions, op
   if (auth.source === 'missing') {
     await maybeSignup(ctx, true);
   }
+  writeLine(ctx.stdout, 'If anyapi is not on your PATH, use npx -y anyapi-cli@latest for each command, e.g. npx -y anyapi-cli@latest search reddit.');
   const detections = await detectAgents(ctx);
   printAgentDetection(ctx, detections);
   const installed = await installSkillsForAgents(detections, { all: options.all });
