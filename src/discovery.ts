@@ -8,6 +8,7 @@ import type {
   PricingRates,
   SearchResponse,
 } from './types.js';
+import { readLaneEvidence } from './evidence.js';
 
 export function readCatalogResponse(value: unknown): CatalogResponse {
   assertSafeDiscovery(value, 'catalog');
@@ -176,7 +177,13 @@ function readLanes(value: unknown): DiscoveryLane[] {
       throw contractError('API lane');
     }
     const health = record.health === undefined ? undefined : readHealth(record.health);
-    return { pricing, ...(health ? { health } : {}) };
+    const evidence = readLaneEvidence(record);
+    return {
+      ...(evidence.source ? { source: evidence.source } : {}),
+      pricing,
+      ...(health ? { health } : {}),
+      ...evidence,
+    };
   });
 }
 

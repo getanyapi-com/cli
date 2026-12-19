@@ -41,6 +41,9 @@ npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
   `--category <cat>` and `--platform <platform>` scope the search, and either one works without a query.
 - `anyapi list [--category <cat>]` - list catalog APIs.
 - `anyapi describe <sku>` - print the API definition, including opaque schemas and gateway-published USD pricing, lane order, and failover metadata. No key needed.
+  Each source in `lanes` carries its public `source` id and name, and, where AnyAPI has
+  measured it over the last 30 days, `fills` (records returned and how many filled each
+  field) and `observed` (measured capabilities such as `redirect_links` and `page_depth`).
 - `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Completed runs save the full result by default. With `--json`, the CLI prints to stdout and saves no file for `anyapi view`. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file; it works on SKUs whose input has a `cursor` field and refuses others before running. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
 - `anyapi view [path] [--last [sku]] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [--json]` - re-shape a saved run file locally. Zero network, zero cost.
 - `anyapi balance` - print the remaining USD balance, to the precision the gateway returns.

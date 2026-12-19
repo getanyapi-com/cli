@@ -152,8 +152,47 @@ export interface DiscoveryPricing {
   failoverMaxPer1kUsd: number;
 }
 
+/** A source's public identity: the id a run's `source` input names. */
+export interface LaneSource {
+  id: string;
+  name: string;
+}
+
+/**
+ * What one source returned to customers over a trailing window, per field:
+ * `records` served while the field was in the schema and how many `filled` it.
+ */
+export interface SourceFills {
+  window: string;
+  since: string;
+  unit: string;
+  records: number;
+  fields: { field: string; records: number; filled: number }[];
+}
+
+/** One measured capability count: `attempts` answers observed, `matched` how many showed it. */
+export interface ObservedCapability {
+  capability: 'redirect_links' | 'page_depth';
+  condition?: string;
+  bucket?: string;
+  attempts: number;
+  matched: number;
+}
+
+/** A source's measured capabilities over a trailing window. */
+export interface SourceObserved {
+  window: string;
+  since: string;
+  capabilities: ObservedCapability[];
+}
+
 export interface DiscoveryLane {
+  source?: LaneSource;
   pricing: PricingOffer;
+  /** detail only: measured per-field fill counts */
+  fills?: SourceFills;
+  /** detail only: measured capabilities */
+  observed?: SourceObserved;
   health?: {
     window: string;
     uptimePct: number;
