@@ -2,7 +2,7 @@
 name: anyapi-discover
 description: |
   Use this skill whenever the user asks to find an API, search AnyAPI, list data APIs, choose a scraping API, inspect an AnyAPI schema, describe a SKU, compare APIs, discover catalog endpoints, or decide which AnyAPI SKU to run.
-allowed-tools: [Bash(anyapi *), Bash(npx anyapi-cli *)]
+allowed-tools: [Bash(anyapi *), Bash(npx -y anyapi-cli@latest *), Bash(command -v anyapi)]
 ---
 
 # AnyAPI discover
@@ -37,11 +37,13 @@ anyapi describe reddit.search
   non-empty combination of the query, `--category` and `--platform` works, so a
   scope with no query lists every API on that platform or in that category.
 - `anyapi list --category <cat>` narrows by category.
-- `anyapi describe <sku>` prints input schema, output schema, and USD pricing. It needs no key.
+- `anyapi describe <sku>` prints the input schema, the output fields and USD pricing. It needs no key.
 - Search and list show names, SKUs and prices. Describe returns the full offer nested under `pricing`.
-- Describe also lists each source under `lanes` with its `source` id (the value the `source`
-  input accepts) and, when measured, `fills` (per field, how many of the records it returned
-  over 30 days filled that field) and `observed` (for example `redirect_links`: answers that
+- `outputFields` names each output field by path. `data.items[].title` is
+  `--jq '.data.items[].title'` or `--fields title` on a run.
+- `anyapi describe <sku> --full` adds the output schema and each source under `lanes`, with its
+  `source` id (the value the `source` input accepts) and, when measured, `fills` (per field, how
+  many of the records it returned over 30 days filled that field) and `observed` (for example `redirect_links`: answers that
   held a Google redirect link instead of the destination; `page_depth`: answers found with
   results, per page range). Use them to pick a source for the fields you need.
 - Treat `pricing.from`, `pricing.failoverMaxUsd`, lane order, and `failover` as

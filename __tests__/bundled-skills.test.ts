@@ -32,7 +32,7 @@ describe('bundled agent skills', () => {
     expect(onboarding).toContain('OAuth device flow');
     expect(onboarding).toContain('does not bind a localhost callback');
     expect(onboarding).toContain('anyapi login --api-key aa_live_...');
-    expect(onboarding).toContain('It does not put `anyapi` on your PATH.');
+    expect(onboarding).toContain('does not put `anyapi` on your PATH.');
 
     const run = readSkill('anyapi-run');
     // reddit.search takes no `limit`; the Quick Start example must run as written.
@@ -47,6 +47,9 @@ describe('bundled agent skills', () => {
     for (const skill of [discover, onboarding, run]) {
       expect(skill).toContain('command -v anyapi');
       expect(skill).toContain('npx -y anyapi-cli@latest');
+      // The commands the skill tells an agent to type are the ones it pre-approves,
+      // or each of them stops for a permission prompt.
+      expect(skill).toContain('allowed-tools: [Bash(anyapi *), Bash(npx -y anyapi-cli@latest *), Bash(command -v anyapi)]');
     }
   });
 
