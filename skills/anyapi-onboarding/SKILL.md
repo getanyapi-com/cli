@@ -2,7 +2,7 @@
 name: anyapi-onboarding
 description: |
   Use this skill whenever the user says AnyAPI, anyapi-cli, get an AnyAPI key, install AnyAPI, set up AnyAPI, onboard an agent to AnyAPI, connect an agent to scraping APIs, one key for data APIs, one USD wallet, mint a trial key, upgrade past the trial, or use getanyapi.com from a coding agent.
-allowed-tools: [Bash(anyapi *), Bash(npx anyapi-cli *)]
+allowed-tools: [Bash(anyapi *), Bash(npx -y anyapi-cli@latest *), Bash(command -v anyapi)]
 ---
 
 # AnyAPI onboarding
@@ -19,7 +19,7 @@ Search, list and describe are public. Use `npx -y anyapi-cli@latest search reddi
 npx -y anyapi-cli@latest init
 ```
 
-`anyapi init` installs the AnyAPI agent skills into detected agents, offers MCP registration, and mints a **free trial key** when none is available - saving it to `~/.anyapi/config.json`. It does not put `anyapi` on your PATH. Check once with `command -v anyapi`; if it is absent, run `npm install -g anyapi-cli` to install the binary, or prefix every command with `npx -y anyapi-cli@latest` instead of `anyapi`.
+`anyapi init` mints a **free trial key** when none is available - saving it to `~/.anyapi/config.json` - and shows the MCP setup for the agents it finds. It asks before it installs the AnyAPI skills into them; with no terminal to ask in, it leaves them out. If your human wants AnyAPI in later sessions too, run `anyapi setup skills`. `init` does not put `anyapi` on your PATH. Check once with `command -v anyapi`; if it is absent, run `npm install -g anyapi-cli` to install the binary, or prefix every command with `npx -y anyapi-cli@latest` instead of `anyapi`.
 
 ## The free trial key (self-serve, no account)
 
@@ -74,7 +74,7 @@ anyapi login --api-key aa_live_...
 
 ## MCP - only for runtimes without a shell
 
-Use MCP only when your runtime cannot run shell commands (hosted chat agents, no-code and workflow tools). If your agent has a shell, use the CLI above. Connect an MCP client to `https://api.getanyapi.com/mcp` with `Authorization: Bearer aa_live_...`.
+Use MCP only when your runtime cannot run shell commands (hosted chat agents, no-code and workflow tools). If your agent has a shell, use the CLI above. Connect an MCP client to `https://api.getanyapi.com/mcp` with no header: it can search and price APIs at once, and your human signs in from the client to run one. Send `Authorization: Bearer aa_live_...` only from a client that cannot sign in.
 
 ## Tips
 

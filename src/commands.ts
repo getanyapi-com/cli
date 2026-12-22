@@ -23,7 +23,8 @@ import {
 } from './run.js';
 import { hasShapeFlags, shapeAndJq, type ShapeRequest } from './shape.js';
 import { resolveLastFile } from './view.js';
-import { configureMcp, detectAgents, installSkillsForAgents, printAgentDetection } from './init.js';
+import { shortDefinition } from './describe.js';
+import { configureMcp, detectAgents, installSkillsForAgents, printAgentDetection, type AgentDetection } from './init.js';
 import { promptYesNo, writeLine, type CommandContext } from './io.js';
 import { deviceLoginCommand, type DeviceLoginDependencies } from './login.js';
 import { pendingUpgradeFrom } from './connect.js';
@@ -99,9 +100,13 @@ export async function listCommand(ctx: CommandContext, options: { category?: str
   writeCatalogTable(ctx, catalog.apis);
 }
 
-export async function describeCommand(ctx: CommandContext, sku: string): Promise<void> {
+export async function describeCommand(ctx: CommandContext, sku: string, options: { full?: boolean } = {}): Promise<void> {
   const client = new AnyApiClient({ fetchImpl: ctx.fetchImpl });
-  writeLine(ctx.stdout, JSON.stringify(await client.describe(sku), null, 2));
+  const api = await client.describe(sku);
+  writeLine(ctx.stdout, JSON.stringify(options.full ? api : shortDefinition(api), null, 2));
+  if (!options.full) {
+    writeLine(ctx.stderr, 'For the output schema and the price and fill counts of each source, add --full.');
+  }
 }
 
 export async function runCommand(
@@ -263,33 +268,39 @@ export async function initCommand(ctx: CommandContext, global: GlobalOptions, op
     await maybeSignup(ctx, true);
   }
   writeLine(ctx.stdout, 'If anyapi is not on your PATH, use npx -y anyapi-cli@latest for each command, e.g. npx -y anyapi-cli@latest search reddit.');
-  const detections = await detectAgents(ctx);
-  printAgentDetection(ctx, detections);
-  const installed = await installSkillsForAgents(detections, { all: options.all });
-  if (installed.length === 0) {
-    writeLine(ctx.stdout, 'No installed agents found. Re-run with --all to create skill directories.');
+  const agents = await findAgents(ctx, options);
+  if (agents.length === 0) return;
+  const names = agents.map((agent) => agent.label).join(', ');
+  // The skills change how a person's agents behave in every later session, so
+  // that is theirs to say. Without a terminal to ask in, they are left out.
+  if (options.yes || await promptYesNo(ctx, `Install the AnyAPI skills for ${names}, so they can use AnyAPI in later sessions?`)) {
+    await installSkills(ctx, agents);
   } else {
-    writeLine(ctx.stdout, 'Installed skills:');
-    installed.forEach((line) => writeLine(ctx.stdout, `- ${line}`));
+    writeLine(ctx.stdout, `Skills not installed. To let ${names} use AnyAPI in later sessions, run: anyapi setup skills`);
   }
-  writeLine(ctx.stdout, `Set ${API_KEY_ENV} for MCP clients that use environment auth.`);
-  const mcpResults = await configureMcp(detections, { all: options.all, yes: options.yes });
-  if (mcpResults.length > 0) {
-    writeLine(ctx.stdout, options.yes ? 'MCP setup:' : 'MCP setup snippets:');
-    mcpResults.forEach((line) => writeLine(ctx.stdout, line));
-  }
+  writeLine(ctx.stdout, options.yes ? 'MCP setup:' : 'MCP setup snippets:');
+  (await configureMcp(agents, { yes: options.yes })).forEach((line) => writeLine(ctx.stdout, line));
+  writeLine(ctx.stdout, 'Over MCP, finding and pricing APIs needs no sign-in. Running one does: sign in from the agent (/mcp in Claude Code, codex mcp login anyapi for Codex).');
 }
 
 export async function setupSkillsCommand(ctx: CommandContext, options: { all?: boolean }): Promise<void> {
+  const agents = await findAgents(ctx, options);
+  if (agents.length > 0) await installSkills(ctx, agents);
+}
+
+async function findAgents(ctx: CommandContext, options: { all?: boolean }): Promise<AgentDetection[]> {
   const detections = await detectAgents(ctx);
   printAgentDetection(ctx, detections);
-  const installed = await installSkillsForAgents(detections, { all: options.all });
-  if (installed.length === 0) {
+  const agents = options.all ? detections : detections.filter((agent) => agent.detected);
+  if (agents.length === 0) {
     writeLine(ctx.stdout, 'No installed agents found. Re-run with --all to create skill directories.');
-    return;
   }
+  return agents;
+}
+
+async function installSkills(ctx: CommandContext, agents: AgentDetection[]): Promise<void> {
   writeLine(ctx.stdout, 'Installed skills:');
-  installed.forEach((line) => writeLine(ctx.stdout, `- ${line}`));
+  (await installSkillsForAgents(agents)).forEach((line) => writeLine(ctx.stdout, `- ${line}`));
 }
 
 // Exported so sibling command modules resolve a key through exactly this path,

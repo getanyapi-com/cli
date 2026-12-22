@@ -29,7 +29,7 @@ npx -y anyapi-cli@latest init
 npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
 ```
 
-`anyapi init` mints a **free trial key** when none is available (about $0.05 of requests, no account created, self-expires in 7 days), saves it to `~/.anyapi/config.json`, and installs the bundled agent skills. When the trial budget runs out, `anyapi connect` upgrades past it with one human approval.
+`anyapi init` mints a **free trial key** when none is available (about $0.05 of requests, no account created, self-expires in 7 days), saves it to `~/.anyapi/config.json`, and offers to install the bundled agent skills. When the trial budget runs out, `anyapi connect` upgrades past it with one human approval.
 
 ## Commands
 
@@ -40,8 +40,8 @@ npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
 - `anyapi search <query>` - search the public catalog and print SKU, name, and USD price terms.
   `--category <cat>` and `--platform <platform>` scope the search, and either one works without a query.
 - `anyapi list [--category <cat>]` - list catalog APIs.
-- `anyapi describe <sku>` - print the API definition, including opaque schemas and gateway-published USD pricing, lane order, and failover metadata. No key needed.
-  Each source in `lanes` carries its public `source` id and name, and, where AnyAPI has
+- `anyapi describe <sku> [--full]` - print the input schema, the output fields by path, and gateway-published USD pricing. No key needed.
+  `--full` adds the output schema and lane order. Each source in `lanes` carries its public `source` id and name, and, where AnyAPI has
   measured it over the last 30 days, `fills` (records returned and how many filled each
   field) and `observed` (measured capabilities such as `redirect_links` and `page_depth`).
 - `anyapi run <sku> [--input '<json>'] [-i file] [--idempotency-key <key>] [--max-pages N] [--max-cost <usd>] [--jq <expr>] [--fields a,b] [--max-items N] [--summary] [-o path] [--json]` - run an API. Completed runs save the full result by default. With `--json`, the CLI prints to stdout and saves no file for `anyapi view`. `--max-pages N` follows `nextCursor` for up to N pages, each billed and saved to its own file; it works on SKUs whose input has a `cursor` field and refuses others before running. `--max-cost <usd>` is a price ceiling per run (per page): sources that charge more are skipped, and a run with none left is refused with no charge.
@@ -53,7 +53,7 @@ npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
 - `anyapi transactions [--limit N] [--before <cursor>]` - wallet top-ups and charges in USD, newest first.
 - `anyapi report-bug <summary> [--details <text>] [--sku <sku>] [--request-id <id>] [--contact <email>]` - tell us something is broken: a wrong or empty result, a misleading error, a price that looks off. Free, never charged. `--request-id` from the failing run is the most useful thing you can attach, because it reaches the stored run and its upstream error body.
 - `anyapi feedback <summary> [--details <text>] [--sku <sku>] [--request-id <id>] [--contact <email>]` - tell us something that is not a defect: a missing API, a missing field, confusing docs. Free, never charged.
-- `anyapi init [--all] [--yes]` - mint a trial key if none exists, install bundled agent skills, and show or apply MCP setup snippets.
+- `anyapi init [--all] [--yes]` - mint a trial key if none exists, ask before installing the bundled agent skills, and show MCP setup snippets. `--yes` installs the skills and applies the MCP setup without asking, except in Windsurf, where you add the printed entry yourself. With no terminal and no `--yes`, the skills are left out.
 - `anyapi setup skills` - install only the bundled skills.
 
 Auth resolution order is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`, then trial self-signup. When the trial budget is spent, runs return HTTP 402 `trial_cap_reached`; run `anyapi connect` to continue.

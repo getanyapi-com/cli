@@ -19,12 +19,13 @@ import { connectCommand } from "./connect.js";
 import { requestsListCommand, transactionsCommand, usageCommand } from "./account.js";
 import { feedbackCommand, reportBugCommand } from "./feedback.js";
 import { CliError } from "./errors.js";
-import { defaultContext } from "./io.js";
+import { defaultContext, endOnClosedPipe } from "./io.js";
 import { normalizeRunCLIOptions } from "./run.js";
 import { VERSION } from "./version.js";
 
 const program = new Command();
 const ctx = defaultContext();
+endOnClosedPipe(ctx.stdout);
 
 program
   .name("anyapi")
@@ -73,9 +74,10 @@ program
 
 program
   .command("describe")
-  .description("Print one API definition with schemas and USD pricing. No key needed.")
+  .description("Print an API's input schema, output fields and USD price. No key needed.")
   .argument("<sku>", "API SKU.")
-  .action((sku) => run(() => describeCommand(ctx, sku)));
+  .option("--full", "Also print the output schema and the price and fill counts of each source.")
+  .action((sku, options) => run(() => describeCommand(ctx, sku, options)));
 
 program
   .command("run")
@@ -229,12 +231,12 @@ program
 program
   .command("init")
   .description(
-    "Mint a free trial key if none exists, install bundled skills, and show or apply MCP setup.",
+    "Mint a free trial key if none exists, offer to install the bundled skills, and show MCP setup.",
   )
   .option("--all", "Target all supported agents, even if not detected.")
   .option(
     "--yes",
-    "Create missing config and apply supported MCP patches without prompting.",
+    "Install the skills and apply the MCP setup without asking.",
   )
   .action((options) => run(() => initCommand(ctx, globalOptions(), options)));
 

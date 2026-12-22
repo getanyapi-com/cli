@@ -2,7 +2,7 @@
 name: anyapi-run
 description: |
   Use this skill whenever the user asks to run AnyAPI, call an AnyAPI SKU, fetch scraping results, save API output for an agent, slice or reshape a saved result with jq/fields/max_items/summary, dig deeper into a result without paying again, avoid flooding context, handle HTTP 402 trial_cap_reached, or read .anyapi files.
-allowed-tools: [Bash(anyapi *), Bash(npx anyapi-cli *)]
+allowed-tools: [Bash(anyapi *), Bash(npx -y anyapi-cli@latest *), Bash(command -v anyapi)]
 ---
 
 # AnyAPI run
