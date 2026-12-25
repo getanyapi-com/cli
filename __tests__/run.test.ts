@@ -226,6 +226,36 @@ function commandContext(fetchImpl: FetchLike): CommandContext {
   };
 }
 
+describe("run without a key", () => {
+  const send = async (global: { apiKey?: string }, env: NodeJS.ProcessEnv = {}) => {
+    let headers = new Headers();
+    const ctx = commandContext(async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return Response.json({ output: {}, provider: "AnyAPI", costUsd: 0, items: 0 });
+    });
+    ctx.homeDir = "/nonexistent-anyapi-home";
+    ctx.env = env;
+    await runCommand(ctx, global, "google.search", { input: "{}", json: true });
+    return { headers, stdout: String(ctx.stdout.read() ?? ""), stderr: String(ctx.stderr.read() ?? "") };
+  };
+
+  it("asks for a free run and says how to go on, off stdout", async () => {
+    const { headers, stdout, stderr } = await send({});
+    expect(headers.get("x-anyapi-keyless")).toBe("1");
+    expect(headers.has("authorization")).toBe(false);
+    expect(JSON.parse(stdout).costUsd).toBe(0);
+    expect(stderr).toContain("https://getanyapi.com/sign-up?utm_source=cli&utm_medium=keyless");
+  });
+
+  it("never asks for a free run when there is a key", async () => {
+    for (const { headers, stderr } of [await send({ apiKey: "aa_live_x" }), await send({}, { ANYAPI_API_KEY: "aa_live_x" })]) {
+      expect(headers.has("x-anyapi-keyless")).toBe(false);
+      expect(headers.get("authorization")).toBe("Bearer aa_live_x");
+      expect(stderr).toBe("");
+    }
+  });
+});
+
 describe("run output paths", () => {
   const date = new Date("2026-07-05T19:20:30.456Z");
   const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";

@@ -20,3 +20,6 @@ export const REQUEST_ID_HEADER = 'X-Anyapi-Request-Id';
 export const API_KEY_ENV = 'ANYAPI_API_KEY';
 export const CONFIG_DIR_NAME = '.anyapi';
 export const CONFIG_FILE_NAME = 'config.json';
+/** Asks for a free run without a key. */
+export const KEYLESS_HEADER = 'X-Anyapi-Keyless';
+export const KEYLESS_SIGNUP_URL = 'https://getanyapi.com/sign-up?utm_source=cli&utm_medium=keyless';

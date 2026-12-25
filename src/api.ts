@@ -1,4 +1,4 @@
-import { CATALOG_URL, REQUEST_ID_HEADER, REST_BASE_URL, SIGNUP_URL } from './constants.js';
+import { CATALOG_URL, KEYLESS_HEADER, REQUEST_ID_HEADER, REST_BASE_URL, SIGNUP_URL } from './constants.js';
 import { readCatalogResponse, readDiscoveryApi, readSearchResponse } from './discovery.js';
 import { ApiError, CliError, isRateLimited } from './errors.js';
 import { VERSION } from './version.js';
@@ -181,7 +181,8 @@ export class AnyApiClient {
     const { body: response, requestId } = await this.request<RunResult | RequestSnapshot>(url, {
       method: 'POST',
       headers: {
-        ...this.authHeaders(),
+        // Without a key the run is free, from the gateway's small daily allowance.
+        ...(this.apiKey ? this.authHeaders() : { [KEYLESS_HEADER]: '1' }),
         'Content-Type': 'application/json',
         ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         ...(options.noWait ? { Prefer: 'respond-async' } : {}),

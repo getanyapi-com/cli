@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getConfigPath, mergeConfig } from './config.js';
 import { AnyApiClient } from './api.js';
-import { API_KEY_ENV, CONFIG_DIR_NAME } from './constants.js';
+import { API_KEY_ENV, CONFIG_DIR_NAME, KEYLESS_SIGNUP_URL } from './constants.js';
 import { CliError } from './errors.js';
 import { JqEvalError } from './jq.js';
 import { resolveApiKey } from './auth.js';
@@ -132,8 +132,7 @@ export async function runCommand(
     if (options.noWait || options.json || options.output || hasShapeFlags(shape)) {
       throw new CliError('--max-pages saves each page to its own file: use it without --no-wait, --json, -o, or shape flags, then slice pages with anyapi view.');
     }
-    const auth = await requireApiKey(ctx, global);
-    const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
+    const client = await runClient(ctx, global);
     try {
       await runPages(ctx, client, sku, input, { maxPages, idempotencyKey: options.idempotencyKey, maxCostUsd });
     } catch (error) {
@@ -141,8 +140,7 @@ export async function runCommand(
     }
     return;
   }
-  const auth = await requireApiKey(ctx, global);
-  const client = new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
+  const client = await runClient(ctx, global);
   const prepared = prepareRunIdempotency(sku, input, options.idempotencyKey);
 
   let result: RunResult | RequestSnapshot;
@@ -280,7 +278,7 @@ export async function initCommand(ctx: CommandContext, global: GlobalOptions, op
   }
   writeLine(ctx.stdout, options.yes ? 'MCP setup:' : 'MCP setup snippets:');
   (await configureMcp(agents, { yes: options.yes })).forEach((line) => writeLine(ctx.stdout, line));
-  writeLine(ctx.stdout, 'Over MCP, finding and pricing APIs needs no sign-in. Running one does: sign in from the agent (/mcp in Claude Code, codex mcp login anyapi for Codex).');
+  writeLine(ctx.stdout, 'Over MCP, finding and pricing APIs needs no sign-in, and runs are free from a small daily allowance. To go beyond it, sign in from the agent (/mcp in Claude Code, codex mcp login anyapi for Codex).');
 }
 
 export async function setupSkillsCommand(ctx: CommandContext, options: { all?: boolean }): Promise<void> {
@@ -301,6 +299,21 @@ async function findAgents(ctx: CommandContext, options: { all?: boolean }): Prom
 async function installSkills(ctx: CommandContext, agents: AgentDetection[]): Promise<void> {
   writeLine(ctx.stdout, 'Installed skills:');
   (await installSkillsForAgents(agents)).forEach((line) => writeLine(ctx.stdout, `- ${line}`));
+}
+
+// runClient is the client of a run. With no key anywhere it runs free, from a
+// small daily allowance, and says on stderr how to go on; stdout stays the result.
+async function runClient(ctx: CommandContext, global: GlobalOptions): Promise<AnyApiClient> {
+  const auth = await resolveApiKey({
+    apiKey: global.apiKey,
+    env: ctx.env,
+    configPath: getConfigPath(ctx.homeDir),
+    fetchImpl: ctx.fetchImpl,
+  });
+  if (!auth.apiKey) {
+    writeLine(ctx.stderr, `No key found, so this run is free, from a small daily allowance. To keep using AnyAPI, create a free account: ${KEYLESS_SIGNUP_URL}, then run anyapi login.`);
+  }
+  return new AnyApiClient({ apiKey: auth.apiKey, fetchImpl: ctx.fetchImpl });
 }
 
 // Exported so sibling command modules resolve a key through exactly this path,

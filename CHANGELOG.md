@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 - 2026-12-25
+
+### Changed
+
+- `anyapi run` works without a key: the run is free, from a small daily allowance
+  per network, instead of offering to mint a trial key. A line on stderr says how
+  to create an account. Commands that read an account still need a key.
+
 ## 0.5.0 - 2026-08-02
 
 ### Added
