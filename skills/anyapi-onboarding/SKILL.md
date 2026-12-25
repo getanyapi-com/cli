@@ -78,6 +78,6 @@ Use MCP only when your runtime cannot run shell commands (hosted chat agents, no
 
 ## Tips
 
-- Auth resolution is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`, then trial self-signup.
+- Auth resolution is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`. With none of them, `anyapi run` is free from a small daily allowance per network.
 - Store secrets outside transcripts whenever possible. Never print the trial secret.
 - Prices and balances are always USD.

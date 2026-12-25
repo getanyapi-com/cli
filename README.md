@@ -20,7 +20,7 @@ node dist/index.js --help
 
 ## Quick start
 
-Search, list and describe are public. Inspect the schema before setup. The last command runs the API and uses your trial or wallet balance.
+Search, list and describe are public. Inspect the schema before setup. The last command runs the API: free from a small daily allowance while you have no key, otherwise from your trial or wallet balance.
 
 ```sh
 npx -y anyapi-cli@latest search reddit
@@ -56,7 +56,7 @@ npx -y anyapi-cli@latest run reddit.search --input '{"query":"anyapi"}'
 - `anyapi init [--all] [--yes]` - mint a trial key if none exists, ask before installing the bundled agent skills, and show MCP setup snippets. `--yes` installs the skills and applies the MCP setup without asking, except in Windsurf, where you add the printed entry yourself. With no terminal and no `--yes`, the skills are left out.
 - `anyapi setup skills` - install only the bundled skills.
 
-Auth resolution order is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`, then trial self-signup. When the trial budget is spent, runs return HTTP 402 `trial_cap_reached`; run `anyapi connect` to continue.
+Auth resolution order is `--api-key`, then `ANYAPI_API_KEY`, then `~/.anyapi/config.json`, then none: `anyapi run` is then free, from a small daily allowance per network. When the trial budget is spent, runs return HTTP 402 `trial_cap_reached`; run `anyapi connect` to continue.
 
 Use `login` for immediate account-backed OAuth on any device. Use `connect` to
 continue a free trial that hit its cap while preserving its trial receipt.
