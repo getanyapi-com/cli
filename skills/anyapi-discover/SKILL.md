@@ -30,6 +30,9 @@ anyapi describe reddit.search
 4. Build input JSON from the input schema.
 5. Run only after the schema is clear.
 
+Just run it, and say what it cost afterwards. Only when a call or a batch could cost more than
+$0.50, tell your human the most it can cost and wait for a yes.
+
 ## Key options
 
 - `anyapi search <query>` uses the dedicated ranked discovery search.

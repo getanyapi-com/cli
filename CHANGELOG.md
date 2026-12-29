@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.1 - 2026-12-29
+
+### Changed
+
+- The bundled agent skills tell the agent to say what a run cost, and to ask first
+  only when a call or a batch could cost more than $0.50. Run `anyapi setup skills`
+  to update skills you already installed.
+
 ## 0.12.0 - 2026-12-25
 
 ### Changed
