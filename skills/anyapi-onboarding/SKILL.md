@@ -34,6 +34,11 @@ anyapi signup --label agent            # mints + saves, does not print the secre
 anyapi signup --label agent --show-key # prints the secret once
 ```
 
+## Spending
+
+Just run it, and say what it cost afterwards. Only when a call or a batch could cost more than
+$0.50, tell your human the most it can cost and wait for a yes.
+
 ## When the trial budget runs out
 
 Once the trial budget is spent, calls return HTTP 402 with error code `trial_cap_reached`. Continuing takes one human approval:

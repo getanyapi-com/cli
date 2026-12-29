@@ -45,6 +45,11 @@ describe('bundled agent skills', () => {
     expect(run).toContain('saves no file for `anyapi view`');
     expect(run).not.toMatch(/always fetches and saves/i);
     for (const skill of [discover, onboarding, run]) {
+      // Runs start without a prompt, so this is what stops a dear one. The same words are in
+      // the skill at getanyapi.com/SKILL.md.
+      expect(skill.replace(/\s+/g, ' ')).toContain(
+        'Just run it, and say what it cost afterwards. Only when a call or a batch could cost more than $0.50, tell your human the most it can cost and wait for a yes.',
+      );
       expect(skill).toContain('command -v anyapi');
       expect(skill).toContain('npx -y anyapi-cli@latest');
       // The commands the skill tells an agent to type are the ones it pre-approves,

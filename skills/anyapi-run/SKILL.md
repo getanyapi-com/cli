@@ -29,6 +29,13 @@ file. If the gateway says something about the result itself, the CLI prints it
 as a `hint:` line (for example `paging_unavailable:`, `malformed_query:`, or
 `date_adjusted:`); read it before trusting the result.
 
+## What to ask before spending
+
+Just run it, and say what it cost afterwards. Only when a call or a batch could cost more than
+$0.50, tell your human the most it can cost and wait for a yes. On a run
+paid from a wallet or trial, `--max-cost 0.50` refuses the call, with no charge, if every source
+could cost more. With `--max-pages` the ceiling is per page, so count all the pages.
+
 ## Pages and price ceilings
 
 To walk a paged result, let the CLI follow `nextCursor` instead of writing the
