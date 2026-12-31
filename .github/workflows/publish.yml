@@ -1,12 +1,17 @@
 name: publish
 
 # Publishes anyapi-cli through npm trusted publishing (OIDC, no token). The trusted
-# publisher on npmjs.com is getanyapi-com/cli, workflow publish.yml, no environment.
+# publisher on npmjs.com is getanyapi-com/cli, workflow publish.yml, no environment, so the
+# publish step has to stay in this file.
+#
+# `build` installs, tests and packs without the right to publish; `publish` only publishes
+# the tarball that `build` hands on, and installs nothing.
 #
 # Triggers:
 #   - push tag v*: a release tag.
 #   - workflow_dispatch (input: tag): republish an existing tag, e.g. after a failed run:
 #     gh workflow run publish.yml -R getanyapi-com/cli --ref main -f tag=v0.9.2
+#   - a pull request that changes this file: runs `build` alone.
 
 on:
   push:
@@ -18,27 +23,51 @@ on:
         description: "The version tag to publish (e.g. v0.9.2). Must already exist."
         required: true
         type: string
+  pull_request:
+    paths:
+      - .github/workflows/publish.yml
+
+permissions:
+  contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run canary:live
+      - run: mkdir package && npm pack --pack-destination package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-package
+          path: package/*.tgz
+          if-no-files-found: error
+          overwrite: true # a re-run of the whole workflow uploads again
+
   publish:
+    needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC) and provenance
     steps:
-      - uses: actions/checkout@v4
+      # Trusted publishing needs npm 11.5.1 or newer. This Node brings npm 11.21.3.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      # npm trusted publishing needs Node >= 22.14.0 and npm CLI >= 11.5.1.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+          node-version: 24.24.0
           registry-url: https://registry.npmjs.org
-          cache: npm
-      - name: upgrade npm CLI for trusted publishing
-        run: npm install -g npm@latest
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-      - run: npm run canary:live
-      - run: npm publish --provenance
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-package
+          path: package
+      - run: npm publish ./package/*.tgz --provenance
