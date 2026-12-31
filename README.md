@@ -125,5 +125,5 @@ Migration note: shape flags used to be sent to the server and trimmed the saved 
 ## Publish
 
 Tags matching `v*` run the compiled CLI against the live credentialless discovery
-endpoints, then publish to npm through GitHub Actions using the `NPM_TOKEN` secret
-and npm provenance.
+endpoints, then publish to npm through GitHub Actions using npm trusted publishing (no
+token) and provenance.
